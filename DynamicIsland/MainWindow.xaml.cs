@@ -248,7 +248,7 @@ public partial class MainWindow : Window
         UpdateProgress();
     }
 
-    (double w, double h) ExpandedSize() => MinimalNow ? (420, 176) : _tab switch
+    (double w, double h) ExpandedSize() => MinimalNow ? (420, 180) : _tab switch
     {
         Tab.Mixer => (ExpandedW, 238),
         Tab.Settings => (ExpandedW, 304),

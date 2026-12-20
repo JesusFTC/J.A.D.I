@@ -485,17 +485,23 @@
                                     <RowDefinition Height="Auto"/>
                                     <RowDefinition Height="Auto"/>
                                 </Grid.RowDefinitions>
-                                <!-- Navegación con iconos -->
+                                <!-- Navegación con iconos, cada uno sobre su fondo gris -->
                                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
-                                    <Button Style="{StaticResource CtrlButton}" Width="30" Height="26" Background="#1FFFFFFF" ToolTip="Música" Click="TabNow_Click">
-                                        <TextBlock Text="&#xE80F;" FontFamily="{StaticResource Icons}" FontSize="13" Foreground="White"/>
-                                    </Button>
-                                    <Button Style="{StaticResource CtrlButton}" Width="30" Height="26" Margin="4,0,0,0" ToolTip="Mezclador" Click="TabMixer_Click">
-                                        <TextBlock Text="&#xE9E9;" FontFamily="{StaticResource Icons}" FontSize="13" Foreground="#80FFFFFF"/>
-                                    </Button>
-                                    <Button Style="{StaticResource CtrlButton}" Width="30" Height="26" Margin="4,0,0,0" ToolTip="Ajustes" Click="MinSettings_Click">
-                                        <TextBlock Text="&#xE713;" FontFamily="{StaticResource Icons}" FontSize="13" Foreground="#80FFFFFF"/>
-                                    </Button>
+                                    <Border CornerRadius="9" Background="#3DFFFFFF">
+                                        <Button Style="{StaticResource CtrlButton}" Width="34" Height="28" ToolTip="Música" Click="TabNow_Click">
+                                            <TextBlock Text="&#xE80F;" FontFamily="{StaticResource Icons}" FontSize="13" Foreground="White"/>
+                                        </Button>
+                                    </Border>
+                                    <Border CornerRadius="9" Background="#1FFFFFFF" Margin="8,0,0,0">
+                                        <Button Style="{StaticResource CtrlButton}" Width="34" Height="28" ToolTip="Mezclador" Click="TabMixer_Click">
+                                            <TextBlock Text="&#xE9E9;" FontFamily="{StaticResource Icons}" FontSize="13" Foreground="#B3FFFFFF"/>
+                                        </Button>
+                                    </Border>
+                                    <Border CornerRadius="9" Background="#1FFFFFFF" Margin="8,0,0,0">
+                                        <Button Style="{StaticResource CtrlButton}" Width="34" Height="28" ToolTip="Ajustes" Click="MinSettings_Click">
+                                            <TextBlock Text="&#xE713;" FontFamily="{StaticResource Icons}" FontSize="13" Foreground="#B3FFFFFF"/>
+                                        </Button>
+                                    </Border>
                                 </StackPanel>
                                 <!-- (ecualizador oculto: la vista Minimal no lo usa) -->
                                 <StackPanel Orientation="Horizontal" Visibility="Collapsed">
