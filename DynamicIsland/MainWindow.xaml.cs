@@ -20,7 +20,8 @@ public partial class MainWindow : Window
     enum Mode { Idle, Media, Audio }
     enum Tab { Now, Mixer, Settings }
 
-    const double WinW = 640;
+    const double WinW = 720;
+    const double CalendarW = 185; // columna del calendario en la página Música
     const double ExpandedW = 460;
     const double NotchHidden = 40;   // parte de la isla que queda oculta sobre el borde en estilo Notch
     const double MixerColW = 62;
@@ -246,19 +247,21 @@ public partial class MainWindow : Window
         bool header = !min;
         HeaderBar.Visibility = header ? Visibility.Visible : Visibility.Collapsed;
         HeaderRow.Height = new GridLength(header ? 42 : 0);
-        if (min) RefreshCalendar();
+        RefreshCalendar();
+        // En Minimal con música, el calendario se alinea con la portada
+        CalendarPanel.Margin = new Thickness(0, min ? 14 : 4, 18, 0);
         UpdateProgress();
     }
 
-    (double w, double h) ExpandedSize() => MinimalNow ? (610, 180) : _tab switch
+    (double w, double h) ExpandedSize() => MinimalNow ? (420 + CalendarW, 180) : _tab switch
     {
         Tab.Mixer => (ExpandedW, 238),
         Tab.Settings => (ExpandedW, 346),
         _ => _mode switch
         {
-            Mode.Media => (ExpandedW, 190),
-            Mode.Audio => (ExpandedW, IsMinimal ? 118 : 160),
-            _ => (ExpandedW, IsMinimal ? 116 : 158),
+            Mode.Media => (ExpandedW + CalendarW, 196),
+            Mode.Audio => (ExpandedW + CalendarW, 196),
+            _ => (ExpandedW + CalendarW, 196),
         },
     };
 
@@ -1167,7 +1170,7 @@ public partial class MainWindow : Window
             UpdateTargets();
         }
 
-        if (MinimalNow) RefreshCalendar();
+        if (_tab == Tab.Now) RefreshCalendar();
         CheckNotification(now);
         CheckVolume(now);
         if (_hudUntil != default && now >= _hudUntil)
