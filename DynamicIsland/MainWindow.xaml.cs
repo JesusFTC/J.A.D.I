@@ -248,7 +248,7 @@ public partial class MainWindow : Window
         UpdateProgress();
     }
 
-    (double w, double h) ExpandedSize() => MinimalNow ? (380, 158) : _tab switch
+    (double w, double h) ExpandedSize() => MinimalNow ? (420, 176) : _tab switch
     {
         Tab.Mixer => (ExpandedW, 238),
         Tab.Settings => (ExpandedW, 304),
@@ -427,7 +427,8 @@ public partial class MainWindow : Window
         AppBadgeGlyph.Text = glyph;
         // Icono real de la app que suena (Spotify, Brave...); si no se encuentra, el glifo de color
         var icon = AppIcons.Get(_media.AppId);
-        AppBadgeIcon.Source = icon;
+        AppBadgeIcon.Source = MinBadgeIcon.Source = icon;
+        MinBadgeIcon.Visibility = icon != null ? Visibility.Visible : Visibility.Collapsed;
         AppBadgeIcon.Visibility = icon != null ? Visibility.Visible : Visibility.Collapsed;
         AppBadge.Visibility = icon != null ? Visibility.Collapsed : Visibility.Visible;
     }
