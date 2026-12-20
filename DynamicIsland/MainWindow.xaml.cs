@@ -245,10 +245,11 @@ public partial class MainWindow : Window
         bool header = !min;
         HeaderBar.Visibility = header ? Visibility.Visible : Visibility.Collapsed;
         HeaderRow.Height = new GridLength(header ? 42 : 0);
+        if (min) RefreshCalendar();
         UpdateProgress();
     }
 
-    (double w, double h) ExpandedSize() => MinimalNow ? (420, 180) : _tab switch
+    (double w, double h) ExpandedSize() => MinimalNow ? (610, 180) : _tab switch
     {
         Tab.Mixer => (ExpandedW, 238),
         Tab.Settings => (ExpandedW, 304),
@@ -1038,6 +1039,53 @@ public partial class MainWindow : Window
         UpdateProgress();
     }
 
+    DateTime _calDate;
+
+    /// <summary>Mes actual en una cuadrícula pequeña (lunes primero), con hoy marcado.</summary>
+    void RefreshCalendar()
+    {
+        var today = DateTime.Today;
+        if (today == _calDate && CalGrid.Children.Count > 0) return;
+        _calDate = today;
+
+        var culture = CultureInfo.CurrentCulture;
+        var month = culture.DateTimeFormat.GetMonthName(today.Month);
+        CalMonth.Text = month.Length > 0 ? char.ToUpper(month[0]) + month[1..] : month;
+        CalYear.Text = " " + today.Year;
+
+        CalGrid.Children.Clear();
+        var dim = new SolidColorBrush(Color.FromArgb(0x66, 255, 255, 255));
+        foreach (var d in new[] { "L", "M", "X", "J", "V", "S", "D" })
+            CalGrid.Children.Add(new TextBlock
+            {
+                Text = d, FontSize = 9.5, FontWeight = FontWeights.SemiBold, Foreground = dim,
+                HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 0, 0, 3),
+            });
+
+        var first = new DateTime(today.Year, today.Month, 1);
+        int offset = ((int)first.DayOfWeek + 6) % 7; // lunes = 0
+        for (int i = 0; i < offset; i++) CalGrid.Children.Add(new Border());
+        int days = DateTime.DaysInMonth(today.Year, today.Month);
+        for (int day = 1; day <= days; day++)
+        {
+            bool isToday = day == today.Day;
+            var date = new DateTime(today.Year, today.Month, day);
+            bool weekend = date.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday;
+            CalGrid.Children.Add(new Border
+            {
+                Width = 18, Height = 18, CornerRadius = new CornerRadius(9),
+                Background = isToday ? Brushes.White : Brushes.Transparent,
+                Child = new TextBlock
+                {
+                    Text = day.ToString(), FontSize = 10.5,
+                    FontWeight = isToday ? FontWeights.Bold : FontWeights.Normal,
+                    Foreground = isToday ? Brushes.Black : weekend ? dim : new SolidColorBrush(Color.FromArgb(0xCC, 255, 255, 255)),
+                    HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+                },
+            });
+        }
+    }
+
     void MinSettings_Click(object sender, RoutedEventArgs e) => SetTab(Tab.Settings);
 
     void MinProgressTrack_MouseDown(object sender, MouseButtonEventArgs e)
@@ -1067,6 +1115,7 @@ public partial class MainWindow : Window
             UpdateTargets();
         }
 
+        if (MinimalNow) RefreshCalendar();
         CheckNotification(now);
         CheckVolume(now);
         if (_hudUntil != default && now >= _hudUntil)

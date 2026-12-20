@@ -512,7 +512,19 @@
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="Auto"/>
                                         <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
                                     </Grid.ColumnDefinitions>
+                                    <!-- Calendario minimalista -->
+                                    <StackPanel Grid.Column="2" Orientation="Horizontal" Margin="16,-34,0,0">
+                                        <Border Width="1" Background="#1FFFFFFF" Margin="0,6,16,4"/>
+                                        <StackPanel Width="150">
+                                            <TextBlock FontSize="13" Margin="2,0,0,6">
+                                                <Run x:Name="CalMonth" FontWeight="SemiBold"/>
+                                                <Run x:Name="CalYear" Foreground="#80FFFFFF"/>
+                                            </TextBlock>
+                                            <UniformGrid x:Name="CalGrid" Columns="7"/>
+                                        </StackPanel>
+                                    </StackPanel>
                                     <!-- Portada + icono de la app -->
                                     <Grid Width="104" Height="104" VerticalAlignment="Top">
                                         <Border CornerRadius="14" Background="#1E1E1E">
