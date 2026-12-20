@@ -8,7 +8,7 @@ using Microsoft.Data.Sqlite;
 
 namespace DynamicIsland;
 
-public sealed record IslandNotification(string AppId, string Title, string Body, string? Attribution, BitmapSource? Image);
+public sealed record IslandNotification(string AppId, string Title, string Body, string? Attribution, BitmapSource? Image, string? ProtocolLaunch);
 
 /// <summary>
 /// Detecta las notificaciones nuevas de Windows (WhatsApp, Discord, navegadores...).
@@ -90,16 +90,16 @@ public sealed class NotificationService : IDisposable
 
             var parsed = Parse(payload);
             if (parsed == null) continue;
-            var (title, body, img, attribution) = parsed.Value;
+            var (title, body, img, attribution, launch) = parsed.Value;
             if (title.Length == 0 && body.Length == 0) continue;
 
             var image = await LoadImageAsync(img);
-            var n = new IslandNotification(app, title, body, attribution, image);
+            var n = new IslandNotification(app, title, body, attribution, image, launch);
             _ = _ui.InvokeAsync(() => Received?.Invoke(n));
         }
     }
 
-    static (string title, string body, string? image, string? attribution)? Parse(string xml)
+    static (string title, string body, string? image, string? attribution, string? launch)? Parse(string xml)
     {
         try
         {
@@ -124,7 +124,13 @@ public sealed class NotificationService : IDisposable
                 .Select(i => (string?)i.Attribute("src"))
                 .FirstOrDefault(s => !string.IsNullOrWhiteSpace(s));
 
-            return (title, body, image, string.IsNullOrWhiteSpace(attribution) ? null : attribution);
+            // Enlace directo (p. ej. whatsapp://...) cuando la notificación se activa por protocolo
+            var root = doc.Root;
+            string? launch = null;
+            if ((string?)root?.Attribute("activationType") == "protocol")
+                launch = ((string?)root.Attribute("launch"))?.Trim();
+
+            return (title, body, image, string.IsNullOrWhiteSpace(attribution) ? null : attribution, launch);
         }
         catch
         {

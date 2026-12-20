@@ -38,6 +38,7 @@ public partial class MainWindow : Window
     readonly NotificationService _notify;
     readonly Queue<IslandNotification> _notifQueue = new();
     DateTime _notifUntil;
+    IslandNotification? _currentNotif;
     readonly DispatcherTimer _tick;
     readonly DispatcherTimer _hoverTimer;
     readonly Border[] _bars;
@@ -772,6 +773,7 @@ public partial class MainWindow : Window
 
     void ShowNotification(IslandNotification n)
     {
+        _currentNotif = n;
         var (name, color, glyph) = NotifyAppInfo(n.AppId, n.Attribution);
         var appBrush = new SolidColorBrush(color);
         NotifyApp.Text = name;
@@ -813,10 +815,56 @@ public partial class MainWindow : Window
 
     void NotifyView_Click(object sender, MouseButtonEventArgs e)
     {
-        // Clic = descartar
+        // Clic = abrir la app de la notificación y cerrarla
+        if (_currentNotif != null) OpenNotification(_currentNotif);
         _notifUntil = DateTime.Now;
         CheckNotification(DateTime.Now);
     }
+
+    static readonly string[] BlockedSchemes =
+        { "file", "javascript", "vbscript", "data", "ms-msdt", "search-ms", "search", "ms-officecmd", "ms-cxh", "ms-cxh-full" };
+
+    [DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(int processId);
+
+    static void OpenNotification(IslandNotification n)
+    {
+        try
+        {
+            AllowSetForegroundWindow(-1); // la app que se abra puede pasar al frente
+
+            // 1) Enlace directo que trae la notificación (whatsapp://, discord://, https://...)
+            if (n.ProtocolLaunch is { Length: > 0 } link &&
+                Uri.TryCreate(link, UriKind.Absolute, out var uri) &&
+                !BlockedSchemes.Contains(uri.Scheme.ToLowerInvariant()))
+            {
+                Shell(uri.AbsoluteUri);
+                return;
+            }
+
+            // 2) Notificación web (Instagram en el navegador...): abrir el sitio
+            var site = n.Attribution?.Trim().ToLowerInvariant();
+            if (site != null && System.Text.RegularExpressions.Regex.IsMatch(site, @"^[a-z0-9-]+(\.[a-z0-9-]+)+$"))
+            {
+                Shell("https://" + site);
+                return;
+            }
+
+            // 3) Abrir / traer al frente la app por su identificador de Windows (AUMID)
+            if (n.AppId.Length > 0 && !n.AppId.Contains('"'))
+            {
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+                {
+                    FileName = "explorer.exe",
+                    Arguments = $"\"shell:AppsFolder\\{n.AppId}\"",
+                    UseShellExecute = true,
+                });
+            }
+        }
+        catch (Exception ex) { Log.Write(ex); }
+    }
+
+    static void Shell(string target) =>
+        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(target) { UseShellExecute = true });
 
     static (string name, Color color, string glyph) NotifyAppInfo(string appId, string? attribution)
     {
