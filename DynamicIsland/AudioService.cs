@@ -91,6 +91,40 @@ public sealed class AudioService : IDisposable
         }
     }
 
+    MMDevice? Mic
+    {
+        get
+        {
+            try
+            {
+                _enumerator ??= new MMDeviceEnumerator();
+                return _enumerator.HasDefaultAudioEndpoint(DataFlow.Capture, Role.Communications)
+                    ? _enumerator.GetDefaultAudioEndpoint(DataFlow.Capture, Role.Communications) : null;
+            }
+            catch { return null; }
+        }
+    }
+
+    public bool HasMic => Mic != null;
+
+    /// <summary>Silenciar el micrófono predeterminado para todo el sistema.</summary>
+    public bool MicMuted
+    {
+        get { try { using var m = Mic; return m?.AudioEndpointVolume.Mute ?? false; } catch { return false; } }
+        set { try { using var m = Mic; if (m != null) m.AudioEndpointVolume.Mute = value; } catch (Exception ex) { Log.Write(ex); } }
+    }
+
+    public float MicVolume
+    {
+        get { try { using var m = Mic; return m?.AudioEndpointVolume.MasterVolumeLevelScalar ?? 0; } catch { return 0; } }
+        set { try { using var m = Mic; if (m != null) m.AudioEndpointVolume.MasterVolumeLevelScalar = Math.Clamp(value, 0f, 1f); } catch (Exception ex) { Log.Write(ex); } }
+    }
+
+    public string MicName
+    {
+        get { try { using var m = Mic; return m?.FriendlyName ?? "Micrófono"; } catch { return "Micrófono"; } }
+    }
+
     /// <summary>¿Alguna app (que no sea esta) está grabando de un micrófono ahora mismo?</summary>
     public bool MicInUse()
     {

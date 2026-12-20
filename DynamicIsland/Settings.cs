@@ -32,6 +32,20 @@ static class Settings
     /// <summary>Archivos guardados en la bandeja (rutas).</summary>
     public static List<string> Shelf { get; set; } = new();
 
+    /// <summary>Apps y accesos directos del lanzador (Bandeja → Apps).</summary>
+    public static List<string> Launcher { get; set; } = new();
+
+    /// <summary>Color de acento: "" = automático (sale de la portada), o "#RRGGBB".</summary>
+    public static string Accent { get; set; } = "";
+
+    /// <summary>Ciudad del clima ("" = sin clima) y sus coordenadas.</summary>
+    public static string WeatherCity { get; set; } = "";
+    public static double WeatherLat { get; set; }
+    public static double WeatherLon { get; set; }
+
+    /// <summary>Mostrar en la isla las capturas de pantalla (Win + Mayús + S).</summary>
+    public static bool ScreenshotNotice { get; set; } = true;
+
     public static void Load()
     {
         try
@@ -46,6 +60,12 @@ static class Settings
             if (k.GetValue("FocusMode") is int fm) FocusMode = fm != 0;
             if (k.GetValue("ClipHistory") is int ch) ClipHistory = ch != 0;
             if (k.GetValue("Shelf") is string[] shelf) Shelf = shelf.Where(f => f.Length > 0).ToList();
+            if (k.GetValue("Launcher") is string[] apps) Launcher = apps.Where(f => f.Length > 0).ToList();
+            if (k.GetValue("Accent") is string acc) Accent = acc;
+            if (k.GetValue("WeatherCity") is string wc) WeatherCity = wc;
+            if (k.GetValue("WeatherLat") is string wla && double.TryParse(wla, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var la)) WeatherLat = la;
+            if (k.GetValue("WeatherLon") is string wlo && double.TryParse(wlo, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var lo)) WeatherLon = lo;
+            if (k.GetValue("ScreenshotNotice") is int sn) ScreenshotNotice = sn != 0;
         }
         catch (Exception ex) { Log.Write(ex); }
     }
@@ -62,6 +82,12 @@ static class Settings
             k.SetValue("FocusMode", FocusMode ? 1 : 0, RegistryValueKind.DWord);
             k.SetValue("ClipHistory", ClipHistory ? 1 : 0, RegistryValueKind.DWord);
             k.SetValue("Shelf", Shelf.ToArray(), RegistryValueKind.MultiString);
+            k.SetValue("Launcher", Launcher.ToArray(), RegistryValueKind.MultiString);
+            k.SetValue("Accent", Accent);
+            k.SetValue("WeatherCity", WeatherCity);
+            k.SetValue("WeatherLat", WeatherLat.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            k.SetValue("WeatherLon", WeatherLon.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            k.SetValue("ScreenshotNotice", ScreenshotNotice ? 1 : 0, RegistryValueKind.DWord);
         }
         catch (Exception ex) { Log.Write(ex); }
     }

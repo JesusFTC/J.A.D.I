@@ -30,6 +30,11 @@ Una isla dinámica para Windows, con animaciones suaves estilo macOS.
 - **Aleatorio y repetir** en Música (si la app lo permite, como Spotify).
 - **Aviso de Bloq Mayús** al activarlo o desactivarlo.
 - **Historial del portapapeles** en la Bandeja: lo último que copiaste (texto e imágenes), solo en memoria. Clic para volver a copiar o arrástralo donde lo quieras pegar.
+- **Clima** junto al calendario: escribe tu ciudad en Ajustes (usa Open-Meteo, sin cuenta).
+- **Aviso de capturas**: al hacer Win + Mayús + S la captura aparece en la isla; clic para abrirla o arrástrala a un chat.
+- **Silenciar micrófono**: Ctrl + Alt + M o el botón en el Mezclador; el punto del micrófono se vuelve rojo.
+- **Lanzador de apps** en la Bandeja → Apps: arrastra accesos directos y ábrelos con un clic.
+- **Color de acento** propio en Ajustes (o automático según la portada).
 - Se asoma unos segundos al cambiar de canción.
 - Se oculta en juegos y apps a pantalla completa (se puede desactivar en Ajustes).
 - Arranca sola con Windows (se puede desactivar en Ajustes).

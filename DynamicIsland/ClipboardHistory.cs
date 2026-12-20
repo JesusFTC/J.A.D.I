@@ -23,6 +23,27 @@ sealed class ClipboardHistory
     public List<ClipItem> Items { get; } = new();
     public bool Enabled { get; set; } = true;
     public event Action? Changed;
+    /// <summary>Imagen copiada por la herramienta de recortes (Win + Mayús + S, Impr Pant).</summary>
+    public event Action<BitmapSource>? Screenshot;
+
+    [DllImport("user32.dll")] static extern IntPtr GetClipboardOwner();
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
+
+    static bool FromSnippingTool()
+    {
+        try
+        {
+            var owner = GetClipboardOwner();
+            if (owner == IntPtr.Zero) return false;
+            GetWindowThreadProcessId(owner, out uint pid);
+            using var p = System.Diagnostics.Process.GetProcessById((int)pid);
+            var n = p.ProcessName;
+            return n.Contains("Snipping", StringComparison.OrdinalIgnoreCase)
+                || n.Contains("ScreenClipping", StringComparison.OrdinalIgnoreCase)
+                || n.Contains("ScreenSketch", StringComparison.OrdinalIgnoreCase);
+        }
+        catch { return false; }
+    }
 
     IntPtr _hwnd;
     bool _ignoreNext;
@@ -48,6 +69,20 @@ sealed class ClipboardHistory
     void Capture()
     {
         if (_ignoreNext) { _ignoreNext = false; return; }
+        try
+        {
+            if (Screenshot != null && Clipboard.ContainsImage() && FromSnippingTool())
+            {
+                var shot = Clipboard.GetImage();
+                if (shot != null)
+                {
+                    var frame = BitmapFrame.Create(shot);
+                    frame.Freeze();
+                    Screenshot(frame);
+                }
+            }
+        }
+        catch (Exception ex) { Log.Write("Captura: " + ex.Message); }
         if (!Enabled) return;
         try
         {

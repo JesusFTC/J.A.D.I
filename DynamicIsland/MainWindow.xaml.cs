@@ -74,7 +74,7 @@ public partial class MainWindow : Window
     int _fsCounter;
     DateTime _batteryAt;
     // Aviso compacto (HUD): volumen, brillo o carga
-    enum HudKind { Volume, Brightness, Charge, Caps }
+    enum HudKind { Volume, Brightness, Charge, Caps, Mic }
     HudKind _hudKind = HudKind.Volume;
     double _hudValue;
     // Micrófono / cámara
@@ -95,6 +95,13 @@ public partial class MainWindow : Window
     bool _shelfClip, _caps;
     int _focusMissed;
     const int HotkeyId = 0x4A41; // "JA"
+    const int MicHotkeyId = 0x4A42;
+    // Clima, capturas, micrófono, lanzador
+    DateTime _weatherAt;
+    bool _shelfApps, _micMuted, _shotDrag;
+    string? _shotPath;
+    MixerRow? _micRow;
+    Point? _notifDown;
     bool _batteryShown;
     double _glowR, _glowG, _glowB, _glowOpacity = 0.4;
 
@@ -172,10 +179,20 @@ public partial class MainWindow : Window
             _clipboard.Attach(_hwnd);
             RegisterIslandHotkey();
             _caps = CapsOn;
+            _clipboard.Screenshot += OnScreenshot;
+            BuildAccentPanel();
+            ApplyAccent();
+            WeatherBox.Text = Settings.WeatherCity;
+            _ = RefreshWeatherAsync();
+            CleanupShots();
+            NotifyView.PreviewMouseLeftButtonDown += (_, e) => { _notifDown = e.GetPosition(NotifyView); _shotDrag = false; };
+            NotifyView.MouseMove += NotifyView_MouseMove;
+            WeatherBox.PreviewMouseLeftButtonDown += (_, _) => AllowKeyboard(true);
+            Deactivated += (_, _) => { if (WeatherBox.IsKeyboardFocusWithin) ApplyWeatherCity(); };
             try { await _media.StartAsync(); }
             catch (Exception ex) { Log.Write(ex); }
         };
-        Closed += (_, _) => { _audio.Dispose(); _notify.Dispose(); _brightness.Dispose(); _bt.Dispose(); _clipboard.Detach(); UnregisterHotKey(_hwnd, HotkeyId); };
+        Closed += (_, _) => { _audio.Dispose(); _notify.Dispose(); _brightness.Dispose(); _bt.Dispose(); _clipboard.Detach(); UnregisterHotKey(_hwnd, HotkeyId); UnregisterHotKey(_hwnd, MicHotkeyId); };
         SystemEvents.DisplaySettingsChanged += (_, _) => Dispatcher.InvokeAsync(PositionWindow);
     }
 
@@ -298,7 +315,7 @@ public partial class MainWindow : Window
         Tab.Mixer => (ExpandedW, 238),
         Tab.Timer => (ExpandedW, 240),
         Tab.Shelf => (ExpandedW, 196),
-        Tab.Settings => (ExpandedW, 422),
+        Tab.Settings => (ExpandedW, 536),
         _ => _mode switch
         {
             Mode.Media => (ExpandedW + CalendarW, 196),
@@ -457,12 +474,52 @@ public partial class MainWindow : Window
     void OnArtChanged()
     {
         if (_mode == Mode.Media) SetArt(_media.Art);
-        var target = _media.Art != null ? _media.Accent : Colors.White;
+        ApplyAccent();
+        EnsureRendering();
+    }
+
+    Color? CustomAccent => Settings.Accent.Length == 7 ? ColorUtil.Hex(Settings.Accent) : null;
+
+    void ApplyAccent()
+    {
+        var target = CustomAccent ?? (_media.Art != null ? _media.Accent : Colors.White);
+        MinProgressFill.Background = CustomAccent is Color ca ? new SolidColorBrush(ca) : new SolidColorBrush(Color.FromArgb(0xE6, 255, 255, 255));
+        var timer = new SolidColorBrush(CustomAccent ?? ColorUtil.Hex("#FF9F0A"));
+        TimerCompactGlyph.Foreground = TimerCompactText.Foreground = timer;
+        UpdateTimerUi();
         _accentBrush.BeginAnimation(SolidColorBrush.ColorProperty,
             new ColorAnimation(target, TimeSpan.FromMilliseconds(500)) { EasingFunction = new CubicEase() });
         // Los sliders usan el recurso (WPF lo congela), así que se reemplaza en vez de animarlo
         Resources["AccentBrush"] = new SolidColorBrush(target);
-        EnsureRendering();
+    }
+
+    static readonly string[] AccentChoices = { "", "#FFFFFF", "#0A84FF", "#64D2FF", "#30D158", "#FF9F0A", "#FF375F", "#BF5AF2" };
+
+    void BuildAccentPanel()
+    {
+        AccentPanel.Children.Clear();
+        foreach (var hex in AccentChoices)
+        {
+            bool sel = Settings.Accent == hex;
+            Brush fill = hex.Length == 0
+                ? new LinearGradientBrush(ColorUtil.Hex("#FF375F"), ColorUtil.Hex("#0A84FF"), 45)
+                : new SolidColorBrush(ColorUtil.Hex(hex));
+            var dot = new Border
+            {
+                Width = 18, Height = 18, CornerRadius = new CornerRadius(9), Background = fill,
+                BorderBrush = sel ? Brushes.White : Brushes.Transparent, BorderThickness = new Thickness(2),
+                Margin = new Thickness(5, 0, 0, 0), Cursor = Cursors.Hand,
+                ToolTip = hex.Length == 0 ? "Automático (color de la portada)" : null,
+            };
+            dot.MouseLeftButtonUp += (_, _) =>
+            {
+                Settings.Accent = hex;
+                Settings.Save();
+                BuildAccentPanel();
+                ApplyAccent();
+            };
+            AccentPanel.Children.Add(dot);
+        }
     }
 
     void SetArt(BitmapSource? art)
@@ -757,13 +814,23 @@ public partial class MainWindow : Window
                     _suppressBrightHudUntil = DateTime.Now.AddSeconds(1.5);
                     _brightness.Set((int)Math.Round(v * 100));
                 });
-                var both = new StackPanel { Orientation = Orientation.Horizontal };
-                both.Children.Add(_masterRow.Root);
-                both.Children.Add(_brightRow.Root);
-                MasterHost.Child = both;
                 SyncBrightness(_brightness.Value);
             }
-            else MasterHost.Child = _masterRow.Root;
+            var both = new StackPanel { Orientation = Orientation.Horizontal };
+            both.Children.Add(_masterRow.Root);
+            if (_brightRow != null) both.Children.Add(_brightRow.Root);
+            if (_audio.HasMic)
+            {
+                // Micrófono: nivel de entrada y silenciar para todo el sistema
+                _micRow = CreateRow(_audio.MicName, null, "\uE720", false, v => _audio.MicVolume = (float)v);
+                var micMute = _micRow.Root.Children.OfType<Button>().First();
+                micMute.Visibility = Visibility.Visible;
+                micMute.ToolTip = "Silenciar micrófono (Ctrl + Alt + M)";
+                micMute.Click += (_, _) => ToggleMicMute();
+                both.Children.Add(_micRow.Root);
+                SyncMic();
+            }
+            MasterHost.Child = both;
             SyncMaster(Math.Max(0, _audio.MasterVolume), _audio.Muted);
         }
         else _masterRow.Name.Text = _audio.DeviceName;
@@ -880,6 +947,7 @@ public partial class MainWindow : Window
             NotificationsToggle.IsChecked = Settings.Notifications;
             FocusToggle.IsChecked = Settings.FocusMode;
             ClipToggle.IsChecked = Settings.ClipHistory;
+            ScreenshotToggle.IsChecked = Settings.ScreenshotNotice;
             VersionText.Text = _hotkeyName != null ? $"J.A.D.I v{Updater.Current} · {_hotkeyName} abre la isla" : $"J.A.D.I v{Updater.Current}";
             if (_update == null && !_updating && UpdateText.Text.Length == 0) UpdateText.Text = "Busca la última versión en GitHub";
         }
@@ -929,6 +997,153 @@ public partial class MainWindow : Window
         UpdateTimerUi();
     }
 
+    void ScreenshotToggle_Click(object sender, RoutedEventArgs e)
+    {
+        Settings.ScreenshotNotice = ScreenshotToggle.IsChecked == true;
+        Settings.Save();
+    }
+
+    // ======================= Clima =======================
+
+    async Task RefreshWeatherAsync()
+    {
+        _weatherAt = DateTime.Now;
+        if (Settings.WeatherCity.Length == 0) { WeatherText.Visibility = Visibility.Collapsed; return; }
+        try
+        {
+            var now = await Weather.CurrentAsync(Settings.WeatherLat, Settings.WeatherLon);
+            if (now == null) return;
+            var (symbol, text) = Weather.Describe(now.Code, now.IsDay);
+            WeatherText.Text = $"{symbol} {Math.Round(now.Temp)}°";
+            WeatherText.ToolTip = $"{text} · {Settings.WeatherCity}";
+            WeatherText.Visibility = Visibility.Visible;
+            WeatherStatus.Text = $"{text}, {Math.Round(now.Temp)}° en {Settings.WeatherCity}";
+        }
+        catch (Exception ex)
+        {
+            _weatherAt = DateTime.Now.AddMinutes(-25); // reintentar en 5 min
+            Log.Write("Clima: " + ex.Message);
+        }
+    }
+
+    bool _weatherBusy;
+
+    async void ApplyWeatherCity()
+    {
+        if (_weatherBusy) return;
+        _weatherBusy = true;
+        try { await ApplyWeatherCityCore(); }
+        finally { _weatherBusy = false; }
+    }
+
+    async Task ApplyWeatherCityCore()
+    {
+        AllowKeyboard(false);
+        var city = WeatherBox.Text.Trim();
+        if (city == Settings.WeatherCity && (city.Length == 0 || WeatherText.Visibility == Visibility.Visible)) return;
+        if (city.Length == 0)
+        {
+            Settings.WeatherCity = "";
+            Settings.Save();
+            WeatherText.Visibility = Visibility.Collapsed;
+            WeatherStatus.Text = "Escribe tu ciudad y pulsa Enter";
+            return;
+        }
+        WeatherStatus.Text = "Buscando…";
+        try
+        {
+            var place = await Weather.FindAsync(city);
+            if (place == null) { WeatherStatus.Text = "No encontré esa ciudad"; return; }
+            Settings.WeatherCity = place.Name;
+            Settings.WeatherLat = place.Lat;
+            Settings.WeatherLon = place.Lon;
+            Settings.Save();
+            WeatherBox.Text = place.Name;
+            await RefreshWeatherAsync();
+        }
+        catch (Exception ex)
+        {
+            Log.Write("Clima: " + ex.Message);
+            WeatherStatus.Text = "Sin conexión, inténtalo de nuevo";
+        }
+    }
+
+    void WeatherBox_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter) { ApplyWeatherCity(); e.Handled = true; }
+        else if (e.Key == Key.Escape) { WeatherBox.Text = Settings.WeatherCity; AllowKeyboard(false); e.Handled = true; }
+    }
+
+    void WeatherBox_LostFocus(object sender, KeyboardFocusChangedEventArgs e) => ApplyWeatherCity();
+
+    /// <summary>La isla normalmente no toma el teclado; se permite solo mientras escribes la ciudad.</summary>
+    void AllowKeyboard(bool on)
+    {
+        const int GWL_EXSTYLE = -20, WS_EX_NOACTIVATE = 0x08000000;
+        int ex = GetWindowLong(_hwnd, GWL_EXSTYLE);
+        SetWindowLong(_hwnd, GWL_EXSTYLE, on ? ex & ~WS_EX_NOACTIVATE : ex | WS_EX_NOACTIVATE);
+        if (on) { Activate(); WeatherBox.Focus(); }
+        else if (WeatherBox.IsKeyboardFocused) Keyboard.ClearFocus();
+    }
+
+    // ======================= Capturas de pantalla =======================
+
+    static string ShotsDir => Path.Combine(Path.GetTempPath(), "JADI", "Capturas");
+
+    static void CleanupShots()
+    {
+        try
+        {
+            if (!Directory.Exists(ShotsDir)) return;
+            foreach (var f in Directory.GetFiles(ShotsDir, "*.png"))
+                if (File.GetCreationTime(f) < DateTime.Now.AddDays(-2)) File.Delete(f);
+        }
+        catch { }
+    }
+
+    void OnScreenshot(BitmapSource shot)
+    {
+        if (!Settings.ScreenshotNotice || _fsHidden) return;
+        try
+        {
+            Directory.CreateDirectory(ShotsDir);
+            var path = Path.Combine(ShotsDir, $"Captura {DateTime.Now:yyyy-MM-dd HH.mm.ss}.png");
+            using (var fs = File.Create(path))
+            {
+                var enc = new PngBitmapEncoder();
+                enc.Frames.Add(BitmapFrame.Create(shot));
+                enc.Save(fs);
+            }
+            _shotPath = path;
+            var n = new IslandNotification("jadi.shot", "Captura de pantalla",
+                $"{shot.PixelWidth}×{shot.PixelHeight} · clic para abrirla o arrástrala a un chat", null, shot, null);
+            _notifQueue.Clear();
+            ShowNotification(n);
+        }
+        catch (Exception ex) { Log.Write(ex); }
+    }
+
+    void NotifyView_MouseMove(object sender, MouseEventArgs e)
+    {
+        if (_notifDown == null || e.LeftButton != MouseButtonState.Pressed) return;
+        if (_currentNotif?.AppId != "jadi.shot" || _shotPath == null || !File.Exists(_shotPath)) return;
+        var d = e.GetPosition(NotifyView) - _notifDown.Value;
+        if (Math.Abs(d.X) < 6 && Math.Abs(d.Y) < 6) return;
+        _notifDown = null;
+        _shotDrag = true;
+        _draggingOut = true;
+        try
+        {
+            var data = new DataObject(DataFormats.FileDrop, new[] { _shotPath });
+            if (_currentNotif.Image != null) data.SetImage(_currentNotif.Image);
+            DragDrop.DoDragDrop(NotifyView, data, DragDropEffects.Copy);
+        }
+        catch (Exception ex) { Log.Write(ex); }
+        finally { _draggingOut = false; }
+        _notifUntil = DateTime.Now;
+        CheckNotification(DateTime.Now);
+    }
+
     void ClipToggle_Click(object sender, RoutedEventArgs e)
     {
         Settings.ClipHistory = ClipToggle.IsChecked == true;
@@ -970,6 +1185,13 @@ public partial class MainWindow : Window
     void ShowUpdateAvailable(Updater.Release r)
     {
         _update = r;
+        if (Updater.IsDevBuild)
+        {
+            // Copia compilada desde el código: se actualiza con git, no desde GitHub
+            UpdateText.Text = $"{r.Tag} publicada · esta copia es de desarrollo";
+            UpdateButton.Visibility = Visibility.Collapsed;
+            return;
+        }
         UpdateText.Text = $"Nueva versión {r.Tag} disponible";
         UpdateButton.Content = "Instalar";
         UpdateDot.Visibility = UpdateDot2.Visibility = Visibility.Visible;
@@ -1039,9 +1261,16 @@ public partial class MainWindow : Window
     void RefreshHud()
     {
         var green = new SolidColorBrush(ColorUtil.Hex("#34C759"));
-        SetHudLabelMode(_hudKind == HudKind.Caps);
+        SetHudLabelMode(_hudKind is HudKind.Caps or HudKind.Mic);
         switch (_hudKind)
         {
+            case HudKind.Mic:
+                bool muted = _hudValue > 0.5;
+                HudGlyph.Text = muted ? "\uEC54" : "\uE720";
+                HudGlyph.Foreground = muted ? new SolidColorBrush(ColorUtil.Hex("#FF453A")) : Brushes.White;
+                HudLabel.Text = muted ? "Micrófono silenciado" : "Micrófono activado";
+                HudLabel.Foreground = muted ? new SolidColorBrush(ColorUtil.Hex("#FF453A")) : Brushes.White;
+                return;
             case HudKind.Caps:
                 bool caps = _hudValue > 0.5;
                 HudGlyph.Text = "\uE74A";
@@ -1089,6 +1318,8 @@ public partial class MainWindow : Window
     {
         _privacyAt = now;
         bool mic = _audio.MicInUse() || Privacy.MicInUse(), cam = Privacy.CameraInUse();
+        bool muted = _audio.MicMuted;
+        if (muted != _micMuted) { _micMuted = muted; SyncMic(); }
         if (mic == _micOn && cam == _camOn) return;
         _micOn = mic;
         _camOn = cam;
@@ -1096,6 +1327,32 @@ public partial class MainWindow : Window
         CamDot.Visibility = cam ? Visibility.Visible : Visibility.Collapsed;
         UpdateCenterMargins();
         UpdateTargets();
+    }
+
+    void ToggleMicMute()
+    {
+        if (!_audio.HasMic) return;
+        _audio.MicMuted = !_audio.MicMuted;
+        _micMuted = _audio.MicMuted;
+        SyncMic();
+        ShowHud(HudKind.Mic, _micMuted ? 1 : 0);
+    }
+
+    void SyncMic()
+    {
+        MicDot.Fill = new SolidColorBrush(ColorUtil.Hex(_micMuted ? "#FF453A" : "#FF9F0A"));
+        MicDot.ToolTip = _micMuted ? "Micrófono silenciado" : "Micrófono en uso";
+        if (_micRow == null) return;
+        _uiUpdating = true;
+        try
+        {
+            var v = _audio.MicVolume;
+            _micRow.Slider.Value = v;
+            _micRow.Percent.Text = $"{Math.Round(v * 100)}";
+            _micRow.MuteGlyph.Text = _micMuted ? "\uEC54" : "\uE720";
+            _micRow.MuteGlyph.Foreground = _micMuted ? new SolidColorBrush(ColorUtil.Hex("#FF453A")) : Brushes.White;
+        }
+        finally { _uiUpdating = false; }
     }
 
     void UpdateCenterMargins()
@@ -1131,7 +1388,7 @@ public partial class MainWindow : Window
         TimerPlayIcon.Data = _timerEnd != null ? PauseGeo : PlayGeo;
         TimerCompact.Visibility = TimerActive ? Visibility.Visible : Visibility.Collapsed;
         TimerFocusText.Visibility = _timerEnd != null && Settings.FocusMode ? Visibility.Visible : Visibility.Collapsed;
-        var fg = _timerEnd != null ? new SolidColorBrush(ColorUtil.Hex("#FF9F0A")) : Brushes.White;
+        var fg = _timerEnd != null ? new SolidColorBrush(CustomAccent ?? ColorUtil.Hex("#FF9F0A")) : Brushes.White;
         TimerMinText.Foreground = TimerSecText.Foreground = TimerColon.Foreground = fg;
         UpdateCenterMargins();
     }
@@ -1255,8 +1512,77 @@ public partial class MainWindow : Window
 
     // ======================= Bandeja de archivos =======================
 
-    void ShelfFiles_Click(object sender, RoutedEventArgs e) { _shelfClip = false; RefreshShelf(); }
-    void ShelfClip_Click(object sender, RoutedEventArgs e) { _shelfClip = true; RefreshShelf(); }
+    void ShelfFiles_Click(object sender, RoutedEventArgs e) { _shelfClip = _shelfApps = false; RefreshShelf(); }
+    void ShelfClip_Click(object sender, RoutedEventArgs e) { _shelfClip = true; _shelfApps = false; RefreshShelf(); }
+    void ShelfApps_Click(object sender, RoutedEventArgs e) { _shelfApps = true; _shelfClip = false; RefreshShelf(); }
+
+    void RefreshApps()
+    {
+        ShelfEmpty.Visibility = ClipEmpty.Visibility = ClipScroll.Visibility = Visibility.Collapsed;
+        ShelfList.Children.Clear();
+        foreach (var path in Settings.Launcher) ShelfList.Children.Add(CreateAppTile(path));
+        bool empty = Settings.Launcher.Count == 0;
+        ClipEmpty.Text = "Arrastra aquí apps o accesos directos\n(del escritorio o del menú Inicio)";
+        ClipEmpty.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
+        ShelfScroll.Visibility = empty ? Visibility.Collapsed : Visibility.Visible;
+        ShelfHint.Text = empty ? "" : "Clic para abrir";
+    }
+
+    FrameworkElement CreateAppTile(string path)
+    {
+        var name = Path.GetFileNameWithoutExtension(path.TrimEnd('\\'));
+        if (name.Length == 0) name = path;
+        var tile = new Grid { Width = 70, Margin = new Thickness(2, 0, 2, 0), Background = Brushes.Transparent, Cursor = Cursors.Hand, ToolTip = name };
+        var stack = new StackPanel { Margin = new Thickness(0, 6, 0, 0) };
+        var icon = AppIcons.ForFile(path);
+        var iconBox = new Border
+        {
+            Width = 50, Height = 50, CornerRadius = new CornerRadius(14), HorizontalAlignment = HorizontalAlignment.Center,
+            Background = new SolidColorBrush(Color.FromArgb(0x1A, 255, 255, 255)),
+            Child = icon != null
+                ? new Image { Source = icon, Width = 34, Height = 34 }
+                : new TextBlock { Text = "\uE8FC", FontFamily = (FontFamily)FindResource("Icons"), FontSize = 22, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center },
+        };
+        stack.Children.Add(iconBox);
+        stack.Children.Add(new TextBlock
+        {
+            Text = name, FontSize = 10.5, Foreground = new SolidColorBrush(Color.FromArgb(0xCC, 255, 255, 255)),
+            TextAlignment = TextAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(2, 6, 2, 0),
+        });
+        tile.Children.Add(stack);
+
+        var remove = new Button
+        {
+            Style = (Style)FindResource("CtrlButton"), Width = 20, Height = 20, ToolTip = "Quitar",
+            HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Opacity = 0,
+            Content = new TextBlock { Text = "\uE711", FontFamily = (FontFamily)FindResource("Icons"), FontSize = 9, Foreground = Brushes.White },
+        };
+        remove.Click += (_, _) => { Settings.Launcher.Remove(path); Settings.Save(); RefreshShelf(); };
+        tile.Children.Add(remove);
+        tile.MouseEnter += (_, _) => { remove.Opacity = 1; iconBox.Background = new SolidColorBrush(Color.FromArgb(0x33, 255, 255, 255)); };
+        tile.MouseLeave += (_, _) => { remove.Opacity = 0; iconBox.Background = new SolidColorBrush(Color.FromArgb(0x1A, 255, 255, 255)); };
+        tile.MouseLeftButtonUp += (_, e) =>
+        {
+            if (e.OriginalSource is DependencyObject d && IsInside(d, remove)) return;
+            try
+            {
+                AllowSetForegroundWindow(-1);
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path) { UseShellExecute = true });
+                _hoverWanted = false;
+                _hoverTimer.Interval = TimeSpan.FromMilliseconds(150);
+                _hoverTimer.Stop(); _hoverTimer.Start();
+            }
+            catch (Exception ex) { Log.Write(ex); ShelfHint.Text = "No se pudo abrir"; }
+        };
+        return tile;
+    }
+
+    static bool IsInside(DependencyObject d, DependencyObject parent)
+    {
+        for (var x = d; x != null; x = VisualTreeHelper.GetParent(x))
+            if (x == parent) return true;
+        return false;
+    }
 
     void ClipScroll_Wheel(object sender, MouseWheelEventArgs e)
     {
@@ -1266,8 +1592,10 @@ public partial class MainWindow : Window
 
     void RefreshShelf()
     {
-        StyleTab(ShelfFilesButton, !_shelfClip);
+        StyleTab(ShelfFilesButton, !_shelfClip && !_shelfApps);
         StyleTab(ShelfClipButton, _shelfClip);
+        StyleTab(ShelfAppsButton, _shelfApps);
+        if (_shelfApps) { RefreshApps(); return; }
         if (_shelfClip)
         {
             ShelfEmpty.Visibility = ShelfScroll.Visibility = Visibility.Collapsed;
@@ -1420,6 +1748,7 @@ public partial class MainWindow : Window
     void ShelfClear_Click(object sender, RoutedEventArgs e)
     {
         if (_shelfClip) { _clipboard.Clear(); return; }
+        if (_shelfApps) { Settings.Launcher.Clear(); Settings.Save(); RefreshShelf(); return; }
         Settings.Shelf.Clear();
         Settings.Save();
         RefreshShelf();
@@ -1466,6 +1795,16 @@ public partial class MainWindow : Window
     {
         e.Handled = true;
         if (_draggingOut || e.Data.GetData(DataFormats.FileDrop) is not string[] files) return;
+        if (_shelfApps)
+        {
+            foreach (var f in files)
+                if (!Settings.Launcher.Contains(f, StringComparer.OrdinalIgnoreCase) && Settings.Launcher.Count < 12) Settings.Launcher.Add(f);
+            Settings.Save();
+            _hoverWanted = true;
+            RefreshShelf();
+            return;
+        }
+        if (_shelfClip) { _shelfClip = false; }
         foreach (var f in files)
             if (!Settings.Shelf.Contains(f, StringComparer.OrdinalIgnoreCase)) Settings.Shelf.Add(f);
         Settings.Save();
@@ -1501,6 +1840,7 @@ public partial class MainWindow : Window
         HwndSource.FromHwnd(_hwnd)?.AddHook((IntPtr h, int msg, IntPtr w, IntPtr l, ref bool handled) =>
         {
             if (msg == WM_HOTKEY && w.ToInt32() == HotkeyId) { ToggleFromHotkey(); handled = true; }
+            if (msg == WM_HOTKEY && w.ToInt32() == MicHotkeyId) { ToggleMicMute(); handled = true; }
             return IntPtr.Zero;
         });
         // El primero libre (otras apps pueden tener ya alguno)
@@ -1515,6 +1855,8 @@ public partial class MainWindow : Window
             if (RegisterHotKey(_hwnd, HotkeyId, mods | MOD_NOREPEAT, vk)) { _hotkeyName = name; break; }
         }
         if (_hotkeyName == null) Log.Write("No se pudo registrar ningún atajo de teclado");
+        if (!RegisterHotKey(_hwnd, MicHotkeyId, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 0x4D))
+            Log.Write("No se pudo registrar Ctrl + Alt + M");
         RefreshSettingsUi();
     }
 
@@ -1563,6 +1905,7 @@ public partial class MainWindow : Window
         {
             // Foto del remitente + icono de la app en la esquina
             NotifyAvatar.Background = new ImageBrush(n.Image) { Stretch = Stretch.UniformToFill };
+            NotifyAvatar.CornerRadius = new CornerRadius(n.AppId == "jadi.shot" ? 8 : 24);
             NotifyIconBg.Visibility = Visibility.Visible;
             NotifyAppIcon.Visibility = Visibility.Collapsed;
             bool realBadge = appIcon != null && !web;
@@ -1600,7 +1943,13 @@ public partial class MainWindow : Window
     void NotifyView_Click(object sender, MouseButtonEventArgs e)
     {
         // Clic = abrir la app de la notificación y cerrarla
-        if (_currentNotif != null) OpenNotification(_currentNotif);
+        if (_shotDrag) { _shotDrag = false; return; }
+        if (_currentNotif?.AppId == "jadi.shot" && _shotPath != null)
+        {
+            try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(_shotPath) { UseShellExecute = true }); }
+            catch (Exception ex) { Log.Write(ex); }
+        }
+        else if (_currentNotif != null) OpenNotification(_currentNotif);
         _notifUntil = DateTime.Now;
         CheckNotification(DateTime.Now);
     }
@@ -1659,6 +2008,7 @@ public partial class MainWindow : Window
 
         if (id == "jadi.timer") return ("Timer", ColorUtil.Hex("#FF9F0A"), "\uE916");
         if (id == "jadi.bt") return ("Bluetooth", ColorUtil.Hex("#0A84FF"), "\uE7F6");
+        if (id == "jadi.shot") return ("Captura", ColorUtil.Hex("#636366"), "\uE722");
         if (id == "jadi.focus") return ("Concentración", ColorUtil.Hex("#5E5CE6"), "\uE708");
         if (id.Contains("whatsapp") || site.Contains("whatsapp")) return ("WhatsApp", ColorUtil.Hex("#25D366"), chat);
         if (id.Contains("instagram") || site.Contains("instagram")) return ("Instagram", ColorUtil.Hex("#E1306C"), "\uE722");
@@ -1869,6 +2219,7 @@ public partial class MainWindow : Window
 
         if (_tab == Tab.Now) RefreshCalendar();
         if ((now - _privacyAt).TotalSeconds >= 2) CheckPrivacy(now);
+        if (Settings.WeatherCity.Length > 0 && (now - _weatherAt).TotalMinutes >= 30) _ = RefreshWeatherAsync();
         TickTimer(now);
         bool caps = CapsOn;
         if (caps != _caps) { _caps = caps; ShowHud(HudKind.Caps, caps ? 1 : 0); }
