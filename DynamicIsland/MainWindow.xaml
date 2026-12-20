@@ -342,12 +342,15 @@
                                 <TextBlock x:Name="NotifyGlyph" Text="&#xEA8F;" FontFamily="{StaticResource Icons}" FontSize="20"
                                            Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                             </Border>
+                            <Image x:Name="NotifyAppIcon" Width="44" Height="44" Visibility="Collapsed" RenderOptions.BitmapScalingMode="HighQuality"/>
                             <Border x:Name="NotifyAvatar" CornerRadius="24"/>
                             <Border x:Name="NotifyBadge" Width="20" Height="20" CornerRadius="7" HorizontalAlignment="Right" VerticalAlignment="Bottom"
                                     Margin="0,0,-4,-3" BorderBrush="Black" BorderThickness="2" Visibility="Collapsed">
                                 <TextBlock x:Name="NotifyBadgeGlyph" FontFamily="{StaticResource Icons}" FontSize="9" Foreground="White"
                                            HorizontalAlignment="Center" VerticalAlignment="Center"/>
                             </Border>
+                            <Image x:Name="NotifyBadgeIcon" Width="22" Height="22" HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                                   Margin="0,0,-5,-4" Visibility="Collapsed" RenderOptions.BitmapScalingMode="HighQuality"/>
                         </Grid>
                         <StackPanel Grid.Column="1" Margin="14,0,0,0" VerticalAlignment="Center">
                             <Grid>
@@ -414,6 +417,8 @@
                                         <TextBlock x:Name="AppBadgeGlyph" Text="&#xE8D6;" FontFamily="{StaticResource Icons}"
                                                    FontSize="11" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                     </Border>
+                                    <Image x:Name="AppBadgeIcon" Width="28" Height="28" HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                                           Margin="0,0,-7,-7" Visibility="Collapsed" RenderOptions.BitmapScalingMode="HighQuality"/>
                                 </Grid>
 
                                 <StackPanel Grid.Column="1" Margin="18,0,0,0" VerticalAlignment="Top">

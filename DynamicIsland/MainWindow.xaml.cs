@@ -197,6 +197,7 @@ public partial class MainWindow : Window
             VolumePanel.Width = 220;
             ProgressRow.Visibility = Visibility.Collapsed;
             AppBadge.Visibility = Visibility.Collapsed;
+            AppBadgeIcon.Visibility = Visibility.Collapsed;
             AppNameText.Text = "";
             BigGlyph.Text = CompactGlyph.Text = "\uE767";
             SetArt(null);
@@ -376,6 +377,11 @@ public partial class MainWindow : Window
         AppNameText.Text = name;
         AppBadge.Background = new SolidColorBrush(color);
         AppBadgeGlyph.Text = glyph;
+        // Icono real de la app que suena (Spotify, Brave...); si no se encuentra, el glifo de color
+        var icon = AppIcons.Get(_media.AppId);
+        AppBadgeIcon.Source = icon;
+        AppBadgeIcon.Visibility = icon != null ? Visibility.Visible : Visibility.Collapsed;
+        AppBadge.Visibility = icon != null ? Visibility.Collapsed : Visibility.Visible;
     }
 
     static (string name, Color color, string glyph) AppInfo(string aumid)
@@ -784,15 +790,27 @@ public partial class MainWindow : Window
         NotifyGlyph.Text = glyph;
         NotifyBadgeGlyph.Text = glyph;
         NotifyBadge.Background = appBrush;
+        var appIcon = AppIcons.Get(n.AppId);
+        bool web = n.Attribution != null; // notificación de un sitio: el icono sería el del navegador
+        NotifyAppIcon.Source = NotifyBadgeIcon.Source = appIcon;
         if (n.Image != null)
         {
+            // Foto del remitente + icono de la app en la esquina
             NotifyAvatar.Background = new ImageBrush(n.Image) { Stretch = Stretch.UniformToFill };
-            NotifyBadge.Visibility = Visibility.Visible;
+            NotifyIconBg.Visibility = Visibility.Visible;
+            NotifyAppIcon.Visibility = Visibility.Collapsed;
+            bool realBadge = appIcon != null && !web;
+            NotifyBadgeIcon.Visibility = realBadge ? Visibility.Visible : Visibility.Collapsed;
+            NotifyBadge.Visibility = realBadge ? Visibility.Collapsed : Visibility.Visible;
         }
         else
         {
+            // Sin foto: icono real de la app en grande (o el glifo de color si no hay icono)
             NotifyAvatar.Background = null;
-            NotifyBadge.Visibility = Visibility.Collapsed;
+            NotifyBadge.Visibility = NotifyBadgeIcon.Visibility = Visibility.Collapsed;
+            bool real = appIcon != null && !web;
+            NotifyAppIcon.Visibility = real ? Visibility.Visible : Visibility.Collapsed;
+            NotifyIconBg.Visibility = real ? Visibility.Collapsed : Visibility.Visible;
         }
 
         _notifUntil = DateTime.Now.AddSeconds(5);
