@@ -1,8 +1,8 @@
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <!-- El sufijo de versión de Windows habilita las APIs WinRT (Windows.Media.Control) -->
+    <!-- El sufijo de versiÃ³n de Windows habilita las APIs WinRT (Windows.Media.Control) -->
     <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
     <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
     <UseWPF>true</UseWPF>
@@ -11,8 +11,8 @@
     <AssemblyName>DynamicIsland</AssemblyName>
     <RootNamespace>DynamicIsland</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <!-- Versión de la release: el actualizador la compara con la última de GitHub -->
-    <Version>1.4.0</Version>
+    <!-- VersiÃ³n de la release: el actualizador la compara con la Ãºltima de GitHub -->
+    <Version>1.5.0</Version>
   </PropertyGroup>
 
   <ItemGroup>
@@ -20,7 +20,7 @@
     <PackageReference Include="NAudio.Wasapi" Version="2.2.1" />
     <!-- Lectura de la base de datos de notificaciones de Windows -->
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.16" />
-    <!-- Brillo de la pantalla del portátil (WMI) -->
+    <!-- Brillo de la pantalla del portÃ¡til (WMI) -->
     <PackageReference Include="System.Management" Version="10.0.16" />
   </ItemGroup>
 
