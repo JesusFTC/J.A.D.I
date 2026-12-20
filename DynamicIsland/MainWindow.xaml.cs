@@ -1079,11 +1079,12 @@ public partial class MainWindow : Window
     void UpdateTimerUi()
     {
         var left = TimerRemaining;
-        TimerText.Text = FmtTimer(left);
+        SetTimerBig(left);
         TimerCompactText.Text = FmtTimer(left);
         TimerPlayIcon.Data = _timerEnd != null ? PauseGeo : PlayGeo;
         TimerCompact.Visibility = TimerActive ? Visibility.Visible : Visibility.Collapsed;
-        TimerText.Foreground = _timerEnd != null ? new SolidColorBrush(ColorUtil.Hex("#FF9F0A")) : Brushes.White;
+        var fg = _timerEnd != null ? new SolidColorBrush(ColorUtil.Hex("#FF9F0A")) : Brushes.White;
+        TimerMinText.Foreground = TimerSecText.Foreground = TimerColon.Foreground = fg;
         UpdateCenterMargins();
     }
 
@@ -1105,7 +1106,7 @@ public partial class MainWindow : Window
         }
         // Solo redibujar si cambia el segundo mostrado
         var text = FmtTimer(TimerRemaining);
-        if (text != TimerText.Text) { TimerText.Text = text; TimerCompactText.Text = text; }
+        if (text != TimerCompactText.Text) { TimerCompactText.Text = text; SetTimerBig(TimerRemaining); }
     }
 
     void TimerStart_Click(object sender, RoutedEventArgs e)
@@ -1146,14 +1147,34 @@ public partial class MainWindow : Window
         if (sender is Button { Tag: string t } && int.TryParse(t, out var min)) SetTimer(TimeSpan.FromMinutes(min));
     }
 
-    void TimerPlus_Click(object sender, RoutedEventArgs e) => AdjustTimer(1);
-    void TimerMinus_Click(object sender, RoutedEventArgs e) => AdjustTimer(-1);
-
-    void AdjustTimer(int minutes)
+    /// <summary>Pantalla grande: minutos totales y segundos por separado.</summary>
+    void SetTimerBig(TimeSpan t)
     {
-        var delta = TimeSpan.FromMinutes(minutes);
-        var left = TimerRemaining + delta;
-        if (left < TimeSpan.FromMinutes(1) || left > TimeSpan.FromHours(10)) return;
+        var s = (int)Math.Ceiling(t.TotalSeconds);
+        TimerMinText.Text = $"{s / 60:00}";
+        TimerSecText.Text = $"{s % 60:00}";
+    }
+
+    void TimerPlus_Click(object sender, RoutedEventArgs e) => AdjustTimer(TimeSpan.FromMinutes(1));
+    void TimerMinus_Click(object sender, RoutedEventArgs e) => AdjustTimer(TimeSpan.FromMinutes(-1));
+
+    void TimerMin_Wheel(object sender, MouseWheelEventArgs e)
+    {
+        AdjustTimer(TimeSpan.FromMinutes(e.Delta > 0 ? 1 : -1));
+        e.Handled = true;
+    }
+
+    void TimerSec_Wheel(object sender, MouseWheelEventArgs e)
+    {
+        AdjustTimer(TimeSpan.FromSeconds(e.Delta > 0 ? 5 : -5));
+        e.Handled = true;
+    }
+
+    void AdjustTimer(TimeSpan delta)
+    {
+        // Redondear a segundos enteros para que los pasos de 5 s queden limpios
+        var left = TimeSpan.FromSeconds(Math.Ceiling(TimerRemaining.TotalSeconds)) + delta;
+        if (left < TimeSpan.FromSeconds(5) || left > TimeSpan.FromHours(10)) return;
         if (_timerEnd != null)
         {
             _timerEnd = _timerEnd.Value + delta;

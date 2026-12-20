@@ -658,8 +658,20 @@
                                         ToolTip="-1 min" Click="TimerMinus_Click">
                                     <TextBlock Text="&#xE738;" FontFamily="{StaticResource Icons}" FontSize="14" Foreground="White"/>
                                 </Button>
-                                <TextBlock x:Name="TimerText" Text="25:00" FontSize="46" FontWeight="SemiBold" HorizontalAlignment="Center"
-                                           Typography.NumeralAlignment="Tabular"/>
+                                <!-- Minutos : segundos; la rueda del ratón ajusta cada parte -->
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                    <StackPanel Background="Transparent" Cursor="SizeNS" MouseWheel="TimerMin_Wheel" ToolTip="Rueda: ±1 min">
+                                        <TextBlock x:Name="TimerMinText" Text="25" FontSize="46" FontWeight="SemiBold" HorizontalAlignment="Center"
+                                                   Typography.NumeralAlignment="Tabular"/>
+                                        <TextBlock Text="min" FontSize="10" Foreground="#66FFFFFF" HorizontalAlignment="Center" Margin="0,-8,0,0"/>
+                                    </StackPanel>
+                                    <TextBlock x:Name="TimerColon" Text=":" FontSize="46" FontWeight="SemiBold" Margin="2,-2,2,0"/>
+                                    <StackPanel Background="Transparent" Cursor="SizeNS" MouseWheel="TimerSec_Wheel" ToolTip="Rueda: ±5 s">
+                                        <TextBlock x:Name="TimerSecText" Text="00" FontSize="46" FontWeight="SemiBold" HorizontalAlignment="Center"
+                                                   Typography.NumeralAlignment="Tabular"/>
+                                        <TextBlock Text="s" FontSize="10" Foreground="#66FFFFFF" HorizontalAlignment="Center" Margin="0,-8,0,0"/>
+                                    </StackPanel>
+                                </StackPanel>
                                 <Button Style="{StaticResource CtrlButton}" Width="38" Height="38" HorizontalAlignment="Right"
                                         ToolTip="+1 min" Click="TimerPlus_Click">
                                     <TextBlock Text="&#xE710;" FontFamily="{StaticResource Icons}" FontSize="14" Foreground="White"/>
