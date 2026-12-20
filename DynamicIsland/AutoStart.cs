@@ -9,7 +9,8 @@ static class AutoStart
     const string SettingsKey = @"Software\DynamicIsland";
     const string Name = "DynamicIsland";
 
-    static string Command => $"\"{Environment.ProcessPath}\"";
+    public const string Arg = "--autostart";
+    static string Command => $"\"{Environment.ProcessPath}\" {Arg}";
 
     public static bool IsEnabled
     {
