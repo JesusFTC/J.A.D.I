@@ -127,6 +127,29 @@ static class EqualizerApo
         File.WriteAllText(config, string.Join(nl, lines) + nl, enc);
     }
 
+    /// <summary>
+    /// ¿Hay ajustes del usuario en config.txt que se aplican a todas las salidas
+    /// (escritos antes de cualquier línea "Device:")? Entonces también suenan en los auriculares.
+    /// </summary>
+    public static bool HasGlobalSettings()
+    {
+        try
+        {
+            var dir = ConfigDir;
+            if (dir == null) return false;
+            foreach (var raw in File.ReadLines(Path.Combine(dir, "config.txt")))
+            {
+                var l = raw.Trim();
+                if (l.Length == 0 || l.StartsWith('#') || l == Marker) continue;
+                if (l.StartsWith("Device:", StringComparison.OrdinalIgnoreCase)) return false;
+                if (l.Equals(IncludeLine, StringComparison.OrdinalIgnoreCase)) continue;
+                return true;
+            }
+        }
+        catch { }
+        return false;
+    }
+
     static readonly Dictionary<string, bool> ActiveCache = new();
 
     /// <summary>¿Está Equalizer APO activado en esta salida? (se elige en su configurador)</summary>

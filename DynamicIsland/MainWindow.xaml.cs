@@ -967,7 +967,8 @@ public partial class MainWindow : Window
         else if (!EqualizerApo.ActiveOn(EqualizerApo.GuidOf(_audio.DeviceId)))
             EqStatus.Text = $"Equalizer APO no está activado en {_audio.DeviceName}: ábrelo en Dispositivos, márcalo y reinicia el PC.";
         else
-            EqStatus.Text = Settings.EqOn ? $"Activo en {_audio.DeviceName}" : "Apagado";
+            EqStatus.Text = (Settings.EqOn ? $"Activo en {_audio.DeviceName}" : "Apagado")
+                + (EqualizerApo.HasGlobalSettings() ? ". Ojo: otros ajustes de tu Equalizer APO también se aplican a esta salida." : "");
         HighlightPreset();
         UpdateEqEntry();
     }
