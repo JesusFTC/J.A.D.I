@@ -38,6 +38,10 @@ public sealed class MediaService
     public bool CanNext { get; private set; }
     public bool CanPrev { get; private set; }
     public bool CanSeek { get; private set; }
+    public bool CanShuffle { get; private set; }
+    public bool CanRepeat { get; private set; }
+    public bool Shuffle { get; private set; }
+    public Windows.Media.MediaPlaybackAutoRepeatMode Repeat { get; private set; }
     public BitmapSource? Art { get; private set; }
     public Color Accent { get; private set; } = Colors.White;
 
@@ -192,6 +196,10 @@ public sealed class MediaService
             CanNext = c?.IsNextEnabled ?? false;
             CanPrev = c?.IsPreviousEnabled ?? false;
             CanSeek = c?.IsPlaybackPositionEnabled ?? false;
+            CanShuffle = c?.IsShuffleEnabled ?? false;
+            CanRepeat = c?.IsRepeatEnabled ?? false;
+            Shuffle = pb.IsShuffleActive ?? false;
+            Repeat = pb.AutoRepeatMode ?? Windows.Media.MediaPlaybackAutoRepeatMode.None;
         }
         catch (Exception ex) { Log.Write(ex); }
     }
@@ -281,6 +289,27 @@ public sealed class MediaService
         var s = _session;
         if (s == null) return;
         try { await s.TryTogglePlayPauseAsync(); } catch (Exception ex) { Log.Write(ex); }
+    }
+
+    public async void ToggleShuffle()
+    {
+        var s = _session;
+        if (s == null) return;
+        try { await s.TryChangeShuffleActiveAsync(!Shuffle); } catch (Exception ex) { Log.Write(ex); }
+    }
+
+    /// <summary>Sin repetir → repetir lista → repetir canción → sin repetir.</summary>
+    public async void CycleRepeat()
+    {
+        var s = _session;
+        if (s == null) return;
+        var next = Repeat switch
+        {
+            Windows.Media.MediaPlaybackAutoRepeatMode.None => Windows.Media.MediaPlaybackAutoRepeatMode.List,
+            Windows.Media.MediaPlaybackAutoRepeatMode.List => Windows.Media.MediaPlaybackAutoRepeatMode.Track,
+            _ => Windows.Media.MediaPlaybackAutoRepeatMode.None,
+        };
+        try { await s.TryChangeAutoRepeatModeAsync(next); } catch (Exception ex) { Log.Write(ex); }
     }
 
     public async void Next()

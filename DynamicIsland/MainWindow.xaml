@@ -1,7 +1,7 @@
 <Window x:Class="DynamicIsland.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Dynamic Island" Width="720" Height="380"
+        Title="Dynamic Island" Width="720" Height="460"
         WindowStyle="None" AllowsTransparency="True" Background="{x:Null}"
         ResizeMode="NoResize" Topmost="True" ShowInTaskbar="False" ShowActivated="False"
         FontFamily="Segoe UI Variable Display, Segoe UI" Foreground="White"
@@ -349,6 +349,8 @@
                         </Grid>
                         <TextBlock x:Name="HudText" HorizontalAlignment="Right" VerticalAlignment="Center" FontSize="12"
                                    FontWeight="SemiBold" Foreground="#B3FFFFFF"/>
+                        <TextBlock x:Name="HudLabel" Margin="28,0,0,0" VerticalAlignment="Center" FontSize="12.5" FontWeight="SemiBold"
+                                   Visibility="Collapsed"/>
                     </Grid>
                 </Grid>
 
@@ -485,6 +487,9 @@
                                     <TextBlock x:Name="AlbumText" FontSize="12" Foreground="#66FFFFFF" TextTrimming="CharacterEllipsis" Margin="0,1,0,0"/>
                                     <Grid Margin="-9,4,0,0">
                                         <StackPanel x:Name="ControlsPanel" Orientation="Horizontal" HorizontalAlignment="Left">
+                                            <Button x:Name="ShuffleButton" Style="{StaticResource CtrlButton}" Width="28" Height="32" ToolTip="Aleatorio" Click="Shuffle_Click">
+                                                <TextBlock x:Name="ShuffleGlyph" Text="&#xE8B1;" FontFamily="{StaticResource Icons}" FontSize="12" Foreground="#66FFFFFF"/>
+                                            </Button>
                                             <Button x:Name="PrevButton" Style="{StaticResource CtrlButton}" Width="38" Height="38" Click="Prev_Click">
                                                 <Path Data="M18,0 L9,6 L18,12 Z M9,0 L0,6 L9,12 Z" Fill="White" Stroke="White" StrokeThickness="1.2" StrokeLineJoin="Round"/>
                                             </Button>
@@ -494,9 +499,12 @@
                                             <Button x:Name="NextButton" Style="{StaticResource CtrlButton}" Width="38" Height="38" Click="Next_Click">
                                                 <Path Data="M0,0 L9,6 L0,12 Z M9,0 L18,6 L9,12 Z" Fill="White" Stroke="White" StrokeThickness="1.2" StrokeLineJoin="Round"/>
                                             </Button>
+                                            <Button x:Name="RepeatButton" Style="{StaticResource CtrlButton}" Width="28" Height="32" ToolTip="Repetir" Click="Repeat_Click">
+                                                <TextBlock x:Name="RepeatGlyph" Text="&#xE8EE;" FontFamily="{StaticResource Icons}" FontSize="12" Foreground="#66FFFFFF"/>
+                                            </Button>
                                         </StackPanel>
                                         <!-- Volumen -->
-                                        <Grid x:Name="VolumePanel" HorizontalAlignment="Right" Width="150" VerticalAlignment="Center">
+                                        <Grid x:Name="VolumePanel" HorizontalAlignment="Right" Width="118" VerticalAlignment="Center">
                                             <Button x:Name="MuteButton" Style="{StaticResource CtrlButton}" Width="30" Height="30"
                                                     HorizontalAlignment="Left" Click="Mute_Click">
                                                 <TextBlock x:Name="MuteGlyph" Foreground="White" Text="&#xE995;" FontFamily="{StaticResource Icons}" FontSize="14"/>
@@ -601,6 +609,9 @@
                                             <TextBlock x:Name="MinDurText" Grid.Row="1" FontSize="10.5" Foreground="#80FFFFFF" HorizontalAlignment="Right"/>
                                         </Grid>
                                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,0,0,0">
+                                            <Button x:Name="MinShuffleButton" Style="{StaticResource CtrlButton}" Width="30" Height="34" ToolTip="Aleatorio" Click="Shuffle_Click">
+                                                <TextBlock x:Name="MinShuffleGlyph" Text="&#xE8B1;" FontFamily="{StaticResource Icons}" FontSize="11" Foreground="#66FFFFFF"/>
+                                            </Button>
                                             <Button x:Name="MinPrevButton" Style="{StaticResource CtrlButton}" Width="40" Height="34" Click="Prev_Click">
                                                 <Viewbox Height="11">
                                                     <Path Data="M18,0 L9,6 L18,12 Z M9,0 L0,6 L9,12 Z" Fill="White" Stroke="White" StrokeThickness="1.2" StrokeLineJoin="Round"/>
@@ -615,6 +626,9 @@
                                                 <Viewbox Height="11">
                                                     <Path Data="M0,0 L9,6 L0,12 Z M9,0 L18,6 L9,12 Z" Fill="White" Stroke="White" StrokeThickness="1.2" StrokeLineJoin="Round"/>
                                                 </Viewbox>
+                                            </Button>
+                                            <Button x:Name="MinRepeatButton" Style="{StaticResource CtrlButton}" Width="30" Height="34" ToolTip="Repetir" Click="Repeat_Click">
+                                                <TextBlock x:Name="MinRepeatGlyph" Text="&#xE8EE;" FontFamily="{StaticResource Icons}" FontSize="11" Foreground="#66FFFFFF"/>
                                             </Button>
                                         </StackPanel>
                                     </StackPanel>
@@ -683,7 +697,9 @@
                                 <Button Style="{StaticResource TabButton}" Content="Pomodoro 25" Tag="25" Margin="4,0,0,0" Click="TimerPreset_Click"/>
                                 <Button Style="{StaticResource TabButton}" Content="45 min" Tag="45" Margin="4,0,0,0" Click="TimerPreset_Click"/>
                             </StackPanel>
-                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,8,0,0">
+                            <TextBlock x:Name="TimerFocusText" HorizontalAlignment="Center" FontSize="11" Foreground="#80FFFFFF" Margin="0,6,0,0"
+                                       Visibility="Collapsed" Text="Concentración: las notificaciones esperan a que termine"/>
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,6,0,0">
                                 <Button Style="{StaticResource CtrlButton}" Width="44" Height="44" ToolTip="Reiniciar" Click="TimerReset_Click">
                                     <TextBlock Text="&#xE72C;" FontFamily="{StaticResource Icons}" FontSize="15" Foreground="White"/>
                                 </Button>
@@ -711,11 +727,21 @@
                                                   Focusable="False" PreviewMouseWheel="ShelfScroll_Wheel">
                                         <StackPanel x:Name="ShelfList" Orientation="Horizontal" Margin="6,8"/>
                                     </ScrollViewer>
+                                    <TextBlock x:Name="ClipEmpty" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="12" Foreground="#80FFFFFF"
+                                               Visibility="Collapsed" TextAlignment="Center"/>
+                                    <ScrollViewer x:Name="ClipScroll" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled"
+                                                  Focusable="False" Visibility="Collapsed" PreviewMouseWheel="ClipScroll_Wheel">
+                                        <StackPanel x:Name="ClipList" Orientation="Horizontal" Margin="8,8"/>
+                                    </ScrollViewer>
                                 </Grid>
                             </Border>
-                            <Grid Grid.Row="1" Margin="4,6,0,0">
-                                <TextBlock x:Name="ShelfHint" FontSize="11" Foreground="#66FFFFFF" VerticalAlignment="Center"
-                                           Text="Arrástralos fuera para usarlos · doble clic para abrir"/>
+                            <Grid Grid.Row="1" Margin="0,6,0,0">
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Button x:Name="ShelfFilesButton" Style="{StaticResource TabButton}" Content="Archivos" Height="24" FontSize="12" Click="ShelfFiles_Click"/>
+                                    <Button x:Name="ShelfClipButton" Style="{StaticResource TabButton}" Content="Portapapeles" Height="24" FontSize="12" Margin="4,0,0,0" Click="ShelfClip_Click"/>
+                                    <TextBlock x:Name="ShelfHint" FontSize="11" Foreground="#66FFFFFF" VerticalAlignment="Center" Margin="10,0,0,0"
+                                               TextTrimming="CharacterEllipsis" MaxWidth="190"/>
+                                </StackPanel>
                                 <Button Style="{StaticResource TabButton}" Content="Vaciar" Background="#1AFFFFFF" HorizontalAlignment="Right"
                                         Height="24" FontSize="12" Click="ShelfClear_Click"/>
                             </Grid>
@@ -753,6 +779,16 @@
                                 <TextBlock Text="Mostrar notificaciones" FontSize="13" VerticalAlignment="Center"/>
                                 <ToggleButton x:Name="NotificationsToggle" Style="{StaticResource ToggleSwitch}" HorizontalAlignment="Right"
                                               VerticalAlignment="Center" Click="NotificationsToggle_Click"/>
+                            </Grid>
+                            <Grid Height="38">
+                                <TextBlock Text="Concentración con el timer" FontSize="13" VerticalAlignment="Center"/>
+                                <ToggleButton x:Name="FocusToggle" Style="{StaticResource ToggleSwitch}" HorizontalAlignment="Right"
+                                              VerticalAlignment="Center" Click="FocusToggle_Click"/>
+                            </Grid>
+                            <Grid Height="38">
+                                <TextBlock Text="Historial del portapapeles" FontSize="13" VerticalAlignment="Center"/>
+                                <ToggleButton x:Name="ClipToggle" Style="{StaticResource ToggleSwitch}" HorizontalAlignment="Right"
+                                              VerticalAlignment="Center" Click="ClipToggle_Click"/>
                             </Grid>
                             <Grid Height="38">
                                 <StackPanel VerticalAlignment="Center">

@@ -24,6 +24,12 @@ Una isla dinámica para Windows, con animaciones suaves estilo macOS.
 - **Aviso al enchufar el cargador** con el porcentaje de batería.
 - **Aviso de actualizaciones**: punto azul en el engranaje cuando hay una versión nueva.
 - **Aviso de volumen** al cambiarlo con el teclado.
+- **Auriculares Bluetooth**: al conectarlos muestra su nombre y la batería (si Windows la conoce).
+- **Atajo de teclado**: Ctrl + Alt + J abre y cierra la isla.
+- **Modo concentración**: con el timer en marcha las notificaciones esperan; al terminar te dice cuántas llegaron (se puede desactivar).
+- **Aleatorio y repetir** en Música (si la app lo permite, como Spotify).
+- **Aviso de Bloq Mayús** al activarlo o desactivarlo.
+- **Historial del portapapeles** en la Bandeja: lo último que copiaste (texto e imágenes), solo en memoria. Clic para volver a copiar o arrástralo donde lo quieras pegar.
 - Se asoma unos segundos al cambiar de canción.
 - Se oculta en juegos y apps a pantalla completa (se puede desactivar en Ajustes).
 - Arranca sola con Windows (se puede desactivar en Ajustes).

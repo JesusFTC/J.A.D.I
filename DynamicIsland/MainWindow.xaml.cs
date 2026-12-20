@@ -74,7 +74,7 @@ public partial class MainWindow : Window
     int _fsCounter;
     DateTime _batteryAt;
     // Aviso compacto (HUD): volumen, brillo o carga
-    enum HudKind { Volume, Brightness, Charge }
+    enum HudKind { Volume, Brightness, Charge, Caps }
     HudKind _hudKind = HudKind.Volume;
     double _hudValue;
     // Micrófono / cámara
@@ -89,6 +89,12 @@ public partial class MainWindow : Window
     DateTime? _timerEnd;
     // Bandeja
     bool _draggingOut;
+    // Bluetooth, atajo, concentración, Bloq Mayús, portapapeles
+    readonly BluetoothAudio _bt;
+    readonly ClipboardHistory _clipboard = new();
+    bool _shelfClip, _caps;
+    int _focusMissed;
+    const int HotkeyId = 0x4A41; // "JA"
     bool _batteryShown;
     double _glowR, _glowG, _glowB, _glowOpacity = 0.4;
 
@@ -121,6 +127,9 @@ public partial class MainWindow : Window
         _media.ArtChanged += OnArtChanged;
 
         _notify = new NotificationService(Dispatcher);
+        _bt = new BluetoothAudio(Dispatcher);
+        _bt.Connected += OnBluetoothConnected;
+        _clipboard.Changed += () => { if (_tab == Tab.Shelf && _shelfClip) RefreshShelf(); };
         _brightness.Changed += v => Dispatcher.InvokeAsync(() => OnBrightnessChanged(v));
         SystemEvents.PowerModeChanged += (_, e) =>
         {
@@ -158,10 +167,15 @@ public partial class MainWindow : Window
             UpdateTimerUi();
             RefreshShelf();
             _ = AutoCheckUpdatesAsync();
+            _bt.Start();
+            _clipboard.Enabled = Settings.ClipHistory;
+            _clipboard.Attach(_hwnd);
+            RegisterIslandHotkey();
+            _caps = CapsOn;
             try { await _media.StartAsync(); }
             catch (Exception ex) { Log.Write(ex); }
         };
-        Closed += (_, _) => { _audio.Dispose(); _notify.Dispose(); _brightness.Dispose(); };
+        Closed += (_, _) => { _audio.Dispose(); _notify.Dispose(); _brightness.Dispose(); _bt.Dispose(); _clipboard.Detach(); UnregisterHotKey(_hwnd, HotkeyId); };
         SystemEvents.DisplaySettingsChanged += (_, _) => Dispatcher.InvokeAsync(PositionWindow);
     }
 
@@ -244,7 +258,7 @@ public partial class MainWindow : Window
         {
             ControlsPanel.Visibility = Visibility.Visible;
             VolumePanel.HorizontalAlignment = HorizontalAlignment.Right;
-            VolumePanel.Width = 150;
+            VolumePanel.Width = 118;
             ProgressRow.Visibility = Visibility.Visible;
             AppBadge.Visibility = Visibility.Visible;
             BigGlyph.Text = CompactGlyph.Text = "\uE8D6";
@@ -282,9 +296,9 @@ public partial class MainWindow : Window
     (double w, double h) ExpandedSize() => MinimalNow ? (420 + CalendarW, 180) : _tab switch
     {
         Tab.Mixer => (ExpandedW, 238),
-        Tab.Timer => (ExpandedW, 214),
+        Tab.Timer => (ExpandedW, 240),
         Tab.Shelf => (ExpandedW, 196),
-        Tab.Settings => (ExpandedW, 346),
+        Tab.Settings => (ExpandedW, 422),
         _ => _mode switch
         {
             Mode.Media => (ExpandedW + CalendarW, 196),
@@ -481,6 +495,7 @@ public partial class MainWindow : Window
         ProgressTrack.IsHitTestVisible = MinProgressTrack.IsHitTestVisible = _media.CanSeek;
         MinTitle.Text = _media.Title;
         MinArtist.Text = _media.Artist;
+        UpdateShuffleRepeat();
 
         var (name, color, glyph) = AppInfo(_media.AppId);
         AppNameText.Text = name;
@@ -566,6 +581,7 @@ public partial class MainWindow : Window
         }
         if (_hudActive && _hudKind == HudKind.Volume)
         {
+            SetHudLabelMode(false);
             HudGlyph.Text = VolGlyph(v, m);
             HudGlyph.Foreground = HudFill.Background = Brushes.White;
             HudFill.Width = (m ? 0 : v) * HudTrack.ActualWidth;
@@ -862,7 +878,9 @@ public partial class MainWindow : Window
             AutoStartToggle.IsChecked = AutoStart.IsEnabled;
             FullscreenToggle.IsChecked = Settings.HideFullscreen;
             NotificationsToggle.IsChecked = Settings.Notifications;
-            VersionText.Text = $"J.A.D.I v{Updater.Current}";
+            FocusToggle.IsChecked = Settings.FocusMode;
+            ClipToggle.IsChecked = Settings.ClipHistory;
+            VersionText.Text = _hotkeyName != null ? $"J.A.D.I v{Updater.Current} · {_hotkeyName} abre la isla" : $"J.A.D.I v{Updater.Current}";
             if (_update == null && !_updating && UpdateText.Text.Length == 0) UpdateText.Text = "Busca la última versión en GitHub";
         }
         finally { _uiUpdating = false; }
@@ -902,6 +920,21 @@ public partial class MainWindow : Window
     {
         Settings.HideFullscreen = FullscreenToggle.IsChecked == true;
         Settings.Save();
+    }
+
+    void FocusToggle_Click(object sender, RoutedEventArgs e)
+    {
+        Settings.FocusMode = FocusToggle.IsChecked == true;
+        Settings.Save();
+        UpdateTimerUi();
+    }
+
+    void ClipToggle_Click(object sender, RoutedEventArgs e)
+    {
+        Settings.ClipHistory = ClipToggle.IsChecked == true;
+        Settings.Save();
+        _clipboard.Enabled = Settings.ClipHistory;
+        if (!Settings.ClipHistory) _clipboard.Clear();
     }
 
     void NotificationsToggle_Click(object sender, RoutedEventArgs e)
@@ -997,11 +1030,25 @@ public partial class MainWindow : Window
         RefreshHud();
     }
 
+    void SetHudLabelMode(bool label)
+    {
+        HudLabel.Visibility = label ? Visibility.Visible : Visibility.Collapsed;
+        HudTrack.Visibility = HudText.Visibility = label ? Visibility.Collapsed : Visibility.Visible;
+    }
+
     void RefreshHud()
     {
         var green = new SolidColorBrush(ColorUtil.Hex("#34C759"));
+        SetHudLabelMode(_hudKind == HudKind.Caps);
         switch (_hudKind)
         {
+            case HudKind.Caps:
+                bool caps = _hudValue > 0.5;
+                HudGlyph.Text = "\uE74A";
+                HudGlyph.Foreground = caps ? Brushes.White : new SolidColorBrush(Color.FromArgb(0x80, 255, 255, 255));
+                HudLabel.Text = caps ? "Mayúsculas activadas" : "Mayúsculas desactivadas";
+                HudLabel.Foreground = caps ? Brushes.White : new SolidColorBrush(Color.FromArgb(0xB3, 255, 255, 255));
+                return;
             case HudKind.Brightness:
                 HudGlyph.Text = "\uE706";
                 HudGlyph.Foreground = HudFill.Background = Brushes.White;
@@ -1083,6 +1130,7 @@ public partial class MainWindow : Window
         TimerCompactText.Text = FmtTimer(left);
         TimerPlayIcon.Data = _timerEnd != null ? PauseGeo : PlayGeo;
         TimerCompact.Visibility = TimerActive ? Visibility.Visible : Visibility.Collapsed;
+        TimerFocusText.Visibility = _timerEnd != null && Settings.FocusMode ? Visibility.Visible : Visibility.Collapsed;
         var fg = _timerEnd != null ? new SolidColorBrush(ColorUtil.Hex("#FF9F0A")) : Brushes.White;
         TimerMinText.Foreground = TimerSecText.Foreground = TimerColon.Foreground = fg;
         UpdateCenterMargins();
@@ -1098,8 +1146,10 @@ public partial class MainWindow : Window
             UpdateTimerUi();
             UpdateTargets();
             System.Media.SystemSounds.Exclamation.Play();
-            var alert = new IslandNotification("jadi.timer", "¡Se acabó el tiempo!",
-                $"Temporizador de {FmtTimer(_timerSet)}", null, null, null);
+            var body = $"Temporizador de {FmtTimer(_timerSet)}";
+            if (_focusMissed > 0) body += $" · {_focusMissed} {(_focusMissed == 1 ? "notificación" : "notificaciones")} mientras tanto";
+            _focusMissed = 0;
+            var alert = new IslandNotification("jadi.timer", "¡Se acabó el tiempo!", body, null, null, null);
             if (DateTime.Now < _notifUntil) _notifQueue.Enqueue(alert);
             else ShowNotification(alert);
             return;
@@ -1109,12 +1159,25 @@ public partial class MainWindow : Window
         if (text != TimerCompactText.Text) { TimerCompactText.Text = text; SetTimerBig(TimerRemaining); }
     }
 
+    /// <summary>Al pausar o reiniciar: resumen de lo que llegó durante la concentración.</summary>
+    void FlushFocusSummary()
+    {
+        if (_focusMissed == 0) return;
+        int n = _focusMissed;
+        _focusMissed = 0;
+        var summary = new IslandNotification("jadi.focus", "Mientras te concentrabas",
+            $"Llegaron {n} {(n == 1 ? "notificación" : "notificaciones")} · están en el centro de notificaciones", null, null, null);
+        if (DateTime.Now < _notifUntil) _notifQueue.Enqueue(summary);
+        else ShowNotification(summary);
+    }
+
     void TimerStart_Click(object sender, RoutedEventArgs e)
     {
         if (_timerEnd != null)
         {
             _timerLeft = TimerRemaining;   // pausa
             _timerEnd = null;
+            FlushFocusSummary();
         }
         else
         {
@@ -1128,6 +1191,7 @@ public partial class MainWindow : Window
     void TimerReset_Click(object sender, RoutedEventArgs e)
     {
         _timerEnd = null;
+        FlushFocusSummary();
         _timerLeft = _timerSet;
         UpdateTimerUi();
         UpdateTargets();
@@ -1191,8 +1255,27 @@ public partial class MainWindow : Window
 
     // ======================= Bandeja de archivos =======================
 
+    void ShelfFiles_Click(object sender, RoutedEventArgs e) { _shelfClip = false; RefreshShelf(); }
+    void ShelfClip_Click(object sender, RoutedEventArgs e) { _shelfClip = true; RefreshShelf(); }
+
+    void ClipScroll_Wheel(object sender, MouseWheelEventArgs e)
+    {
+        ClipScroll.ScrollToHorizontalOffset(ClipScroll.HorizontalOffset - e.Delta / 2.0);
+        e.Handled = true;
+    }
+
     void RefreshShelf()
     {
+        StyleTab(ShelfFilesButton, !_shelfClip);
+        StyleTab(ShelfClipButton, _shelfClip);
+        if (_shelfClip)
+        {
+            ShelfEmpty.Visibility = ShelfScroll.Visibility = Visibility.Collapsed;
+            RefreshClip();
+            return;
+        }
+        ClipEmpty.Visibility = ClipScroll.Visibility = Visibility.Collapsed;
+
         // Quitar los que ya no existen (movidos o borrados)
         int before = Settings.Shelf.Count;
         Settings.Shelf.RemoveAll(f => !File.Exists(f) && !Directory.Exists(f));
@@ -1203,8 +1286,7 @@ public partial class MainWindow : Window
         bool empty = Settings.Shelf.Count == 0;
         ShelfEmpty.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
         ShelfScroll.Visibility = empty ? Visibility.Collapsed : Visibility.Visible;
-        ShelfHint.Text = empty ? "Los archivos se quedan aquí hasta que los saques"
-            : $"{Settings.Shelf.Count} {(Settings.Shelf.Count == 1 ? "archivo" : "archivos")} · arrástralos fuera o doble clic para abrir";
+        ShelfHint.Text = empty ? "Se quedan aquí hasta que los saques" : "Arrastra fuera o doble clic";
     }
 
     FrameworkElement CreateShelfTile(string path)
@@ -1269,8 +1351,75 @@ public partial class MainWindow : Window
         return tile;
     }
 
+    void RefreshClip()
+    {
+        ClipList.Children.Clear();
+        foreach (var item in _clipboard.Items) ClipList.Children.Add(CreateClipCard(item));
+        bool empty = _clipboard.Items.Count == 0;
+        ClipEmpty.Text = !Settings.ClipHistory ? "El historial está desactivado en Ajustes"
+            : "Lo que copies aparecerá aquí\n(solo en memoria, no se guarda)";
+        ClipEmpty.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
+        ClipScroll.Visibility = empty ? Visibility.Collapsed : Visibility.Visible;
+        ShelfHint.Text = empty ? "" : "Clic para copiar · arrastra para pegar";
+    }
+
+    FrameworkElement CreateClipCard(ClipItem item)
+    {
+        var card = new Border
+        {
+            Width = 140, Height = 92, Margin = new Thickness(0, 0, 8, 0), CornerRadius = new CornerRadius(12),
+            Background = new SolidColorBrush(Color.FromArgb(0x1A, 255, 255, 255)), Cursor = Cursors.Hand,
+            ClipToBounds = true,
+        };
+        if (item.Image != null)
+        {
+            card.Background = new ImageBrush(item.Image) { Stretch = Stretch.UniformToFill };
+            card.ToolTip = "Imagen";
+        }
+        else
+        {
+            var text = item.Text!.Trim();
+            card.Child = new TextBlock
+            {
+                Text = text.Length > 300 ? text[..300] : text, FontSize = 11.5, TextWrapping = TextWrapping.Wrap,
+                TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(10, 8, 10, 8),
+                Foreground = new SolidColorBrush(Color.FromArgb(0xD9, 255, 255, 255)),
+            };
+            card.ToolTip = text.Length > 600 ? text[..600] + "…" : text;
+        }
+
+        Point? down = null;
+        card.MouseLeftButtonDown += (_, e) => down = e.GetPosition(card);
+        card.MouseLeftButtonUp += (_, _) =>
+        {
+            if (down == null) return;
+            down = null;
+            _clipboard.CopyBack(item);
+            ShelfHint.Text = "Copiado ✓";
+        };
+        card.MouseMove += (_, e) =>
+        {
+            if (down == null || e.LeftButton != MouseButtonState.Pressed) return;
+            var d = e.GetPosition(card) - down.Value;
+            if (Math.Abs(d.X) < 6 && Math.Abs(d.Y) < 6) return;
+            down = null;
+            _draggingOut = true;
+            try
+            {
+                var data = new DataObject();
+                if (item.Text != null) data.SetText(item.Text);
+                else data.SetImage(item.Image!);
+                DragDrop.DoDragDrop(card, data, DragDropEffects.Copy);
+            }
+            catch (Exception ex) { Log.Write(ex); }
+            finally { _draggingOut = false; }
+        };
+        return card;
+    }
+
     void ShelfClear_Click(object sender, RoutedEventArgs e)
     {
+        if (_shelfClip) { _clipboard.Clear(); return; }
         Settings.Shelf.Clear();
         Settings.Save();
         RefreshShelf();
@@ -1324,11 +1473,68 @@ public partial class MainWindow : Window
         RefreshShelf();
     }
 
+    // ======================= Auriculares Bluetooth =======================
+
+    void OnBluetoothConnected(string name, int? battery)
+    {
+        if (_fsHidden) return;
+        var body = battery != null ? $"Conectado · {battery}% de batería" : "Conectado";
+        var n = new IslandNotification("jadi.bt", name, body, null, null, null);
+        if (DateTime.Now < _notifUntil) _notifQueue.Enqueue(n);
+        else ShowNotification(n);
+    }
+
+    // ======================= Atajo de teclado =======================
+
+    [DllImport("user32.dll")] static extern bool RegisterHotKey(IntPtr hWnd, int id, uint mods, uint vk);
+    [DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr hWnd, int id);
+    [DllImport("user32.dll")] static extern short GetKeyState(int vk);
+
+    const uint MOD_ALT = 0x1, MOD_CONTROL = 0x2, MOD_SHIFT = 0x4, MOD_NOREPEAT = 0x4000, VK_SPACE = 0x20;
+    string? _hotkeyName;
+    const int WM_HOTKEY = 0x0312;
+
+    static bool CapsOn => (GetKeyState(0x14) & 1) != 0;
+
+    void RegisterIslandHotkey()
+    {
+        HwndSource.FromHwnd(_hwnd)?.AddHook((IntPtr h, int msg, IntPtr w, IntPtr l, ref bool handled) =>
+        {
+            if (msg == WM_HOTKEY && w.ToInt32() == HotkeyId) { ToggleFromHotkey(); handled = true; }
+            return IntPtr.Zero;
+        });
+        // El primero libre (otras apps pueden tener ya alguno)
+        var options = new (uint mods, uint vk, string name)[]
+        {
+            (MOD_CONTROL | MOD_ALT, 0x4A, "Ctrl + Alt + J"),
+            (MOD_CONTROL | MOD_ALT, 0x49, "Ctrl + Alt + I"),
+            (MOD_CONTROL | MOD_SHIFT, VK_SPACE, "Ctrl + Mayús + Espacio"),
+        };
+        foreach (var (mods, vk, name) in options)
+        {
+            if (RegisterHotKey(_hwnd, HotkeyId, mods | MOD_NOREPEAT, vk)) { _hotkeyName = name; break; }
+        }
+        if (_hotkeyName == null) Log.Write("No se pudo registrar ningún atajo de teclado");
+        RefreshSettingsUi();
+    }
+
+    /// <summary>Ctrl + Alt + Espacio: abrir o cerrar la isla sin el ratón.</summary>
+    void ToggleFromHotkey()
+    {
+        if (_fsHidden) return;
+        bool open = !_hover;
+        _hover = _hoverWanted = open;
+        if (open) { _notifUntil = default; SetTab(Tab.Now, animate: false); }
+        UpdateTargets();
+    }
+
     // ======================= Notificaciones =======================
 
     void OnNotification(IslandNotification n)
     {
         if (!Settings.Notifications || _fsHidden) return;
+        // Modo concentración: con el timer en marcha, solo se cuentan
+        if (Settings.FocusMode && _timerEnd != null && !n.AppId.StartsWith("jadi.")) { _focusMissed++; return; }
         if (DateTime.Now < _notifUntil)
         {
             if (_notifQueue.Count < 3) _notifQueue.Enqueue(n);
@@ -1406,6 +1612,7 @@ public partial class MainWindow : Window
 
     static void OpenNotification(IslandNotification n)
     {
+        if (n.AppId.StartsWith("jadi.")) return; // avisos propios de la isla
         try
         {
             AllowSetForegroundWindow(-1); // la app que se abra puede pasar al frente
@@ -1451,6 +1658,8 @@ public partial class MainWindow : Window
         string chat = "\uE8BD", web = "\uE774", bell = "\uEA8F";
 
         if (id == "jadi.timer") return ("Timer", ColorUtil.Hex("#FF9F0A"), "\uE916");
+        if (id == "jadi.bt") return ("Bluetooth", ColorUtil.Hex("#0A84FF"), "\uE7F6");
+        if (id == "jadi.focus") return ("Concentración", ColorUtil.Hex("#5E5CE6"), "\uE708");
         if (id.Contains("whatsapp") || site.Contains("whatsapp")) return ("WhatsApp", ColorUtil.Hex("#25D366"), chat);
         if (id.Contains("instagram") || site.Contains("instagram")) return ("Instagram", ColorUtil.Hex("#E1306C"), "\uE722");
         if (id.Contains("discord") || site.Contains("discord")) return ("Discord", ColorUtil.Hex("#5865F2"), chat);
@@ -1536,6 +1745,43 @@ public partial class MainWindow : Window
     }
 
     void Prev_Click(object sender, RoutedEventArgs e) => _media.Previous();
+
+    void UpdateShuffleRepeat(bool? shuffle = null, Windows.Media.MediaPlaybackAutoRepeatMode? repeat = null)
+    {
+        bool sh = shuffle ?? _media.Shuffle;
+        var rp = repeat ?? _media.Repeat;
+        var on = Brushes.White;
+        var off = new SolidColorBrush(Color.FromArgb(0x66, 255, 255, 255));
+        ShuffleGlyph.Foreground = MinShuffleGlyph.Foreground = sh ? on : off;
+        RepeatGlyph.Foreground = MinRepeatGlyph.Foreground = rp != Windows.Media.MediaPlaybackAutoRepeatMode.None ? on : off;
+        RepeatGlyph.Text = MinRepeatGlyph.Text = rp == Windows.Media.MediaPlaybackAutoRepeatMode.Track ? "\uE8ED" : "\uE8EE";
+        RepeatButton.ToolTip = MinRepeatButton.ToolTip = rp switch
+        {
+            Windows.Media.MediaPlaybackAutoRepeatMode.List => "Repetir: lista",
+            Windows.Media.MediaPlaybackAutoRepeatMode.Track => "Repetir: canción",
+            _ => "Repetir: no",
+        };
+        ShuffleButton.Visibility = MinShuffleButton.Visibility = _media.CanShuffle ? Visibility.Visible : Visibility.Collapsed;
+        RepeatButton.Visibility = MinRepeatButton.Visibility = _media.CanRepeat ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    void Shuffle_Click(object sender, RoutedEventArgs e)
+    {
+        UpdateShuffleRepeat(shuffle: !_media.Shuffle); // respuesta inmediata
+        _media.ToggleShuffle();
+    }
+
+    void Repeat_Click(object sender, RoutedEventArgs e)
+    {
+        var next = _media.Repeat switch
+        {
+            Windows.Media.MediaPlaybackAutoRepeatMode.None => Windows.Media.MediaPlaybackAutoRepeatMode.List,
+            Windows.Media.MediaPlaybackAutoRepeatMode.List => Windows.Media.MediaPlaybackAutoRepeatMode.Track,
+            _ => Windows.Media.MediaPlaybackAutoRepeatMode.None,
+        };
+        UpdateShuffleRepeat(repeat: next);
+        _media.CycleRepeat();
+    }
     void Next_Click(object sender, RoutedEventArgs e) => _media.Next();
 
     void ProgressTrack_MouseDown(object sender, MouseButtonEventArgs e)
@@ -1624,6 +1870,8 @@ public partial class MainWindow : Window
         if (_tab == Tab.Now) RefreshCalendar();
         if ((now - _privacyAt).TotalSeconds >= 2) CheckPrivacy(now);
         TickTimer(now);
+        bool caps = CapsOn;
+        if (caps != _caps) { _caps = caps; ShowHud(HudKind.Caps, caps ? 1 : 0); }
         CheckNotification(now);
         CheckVolume(now);
         if (_hudUntil != default && now >= _hudUntil)

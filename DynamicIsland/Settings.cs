@@ -23,6 +23,12 @@ static class Settings
     /// <summary>Mostrar en la isla las notificaciones de WhatsApp, Discord, etc.</summary>
     public static bool Notifications { get; set; } = true;
 
+    /// <summary>Silenciar notificaciones mientras corre el timer.</summary>
+    public static bool FocusMode { get; set; } = true;
+
+    /// <summary>Guardar en memoria lo último que copias (Bandeja → Portapapeles).</summary>
+    public static bool ClipHistory { get; set; } = true;
+
     /// <summary>Archivos guardados en la bandeja (rutas).</summary>
     public static List<string> Shelf { get; set; } = new();
 
@@ -37,6 +43,8 @@ static class Settings
             if (k.GetValue("Glow") is int g) Glow = Math.Clamp(g, 0, 100);
             if (k.GetValue("HideFullscreen") is int hf) HideFullscreen = hf != 0;
             if (k.GetValue("Notifications") is int nt) Notifications = nt != 0;
+            if (k.GetValue("FocusMode") is int fm) FocusMode = fm != 0;
+            if (k.GetValue("ClipHistory") is int ch) ClipHistory = ch != 0;
             if (k.GetValue("Shelf") is string[] shelf) Shelf = shelf.Where(f => f.Length > 0).ToList();
         }
         catch (Exception ex) { Log.Write(ex); }
@@ -51,6 +59,8 @@ static class Settings
             k.SetValue("Glow", Glow, RegistryValueKind.DWord);
             k.SetValue("HideFullscreen", HideFullscreen ? 1 : 0, RegistryValueKind.DWord);
             k.SetValue("Notifications", Notifications ? 1 : 0, RegistryValueKind.DWord);
+            k.SetValue("FocusMode", FocusMode ? 1 : 0, RegistryValueKind.DWord);
+            k.SetValue("ClipHistory", ClipHistory ? 1 : 0, RegistryValueKind.DWord);
             k.SetValue("Shelf", Shelf.ToArray(), RegistryValueKind.MultiString);
         }
         catch (Exception ex) { Log.Write(ex); }
