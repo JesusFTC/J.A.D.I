@@ -12,9 +12,17 @@ public partial class App : Application
         _mutex = new Mutex(true, "DynamicIsland.SingleInstance.v1", out bool created);
         if (!created)
         {
-            Shutdown();
-            return;
+            // Tras una actualización, la versión anterior tarda un momento en cerrarse
+            bool updated = e.Args.Contains(Updater.UpdatedArg);
+            try { created = updated && _mutex.WaitOne(TimeSpan.FromSeconds(15)); }
+            catch (AbandonedMutexException) { created = true; }
+            if (!created)
+            {
+                Shutdown();
+                return;
+            }
         }
+        Updater.CleanupOld();
 
         DispatcherUnhandledException += (_, args) =>
         {

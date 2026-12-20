@@ -637,7 +637,15 @@
                                               VerticalAlignment="Center" Click="NotificationsToggle_Click"/>
                             </Grid>
                             <Grid Height="38">
-                                <TextBlock Text="Dynamic Island para Windows" FontSize="11" Foreground="#59FFFFFF" VerticalAlignment="Center"/>
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Text="Actualizaciones" FontSize="13"/>
+                                    <TextBlock x:Name="UpdateText" FontSize="11" Foreground="#80FFFFFF"/>
+                                </StackPanel>
+                                <Button x:Name="UpdateButton" Style="{StaticResource TabButton}" Content="Buscar" Background="#1AFFFFFF"
+                                        HorizontalAlignment="Right" VerticalAlignment="Center" Click="Update_Click"/>
+                            </Grid>
+                            <Grid Height="38">
+                                <TextBlock x:Name="VersionText" Text="Dynamic Island para Windows" FontSize="11" Foreground="#59FFFFFF" VerticalAlignment="Center"/>
                                 <Button Style="{StaticResource TabButton}" Content="Salir" Background="#1AFFFFFF" HorizontalAlignment="Right"
                                         VerticalAlignment="Center" Click="Exit_Click"/>
                             </Grid>

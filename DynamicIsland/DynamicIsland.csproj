@@ -11,6 +11,8 @@
     <AssemblyName>DynamicIsland</AssemblyName>
     <RootNamespace>DynamicIsland</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- Versión de la release: el actualizador la compara con la última de GitHub -->
+    <Version>1.4.0</Version>
   </PropertyGroup>
 
   <ItemGroup>

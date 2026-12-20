@@ -1,3 +1,4 @@
+using System.Net.Http;
 ﻿using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Windows;
@@ -252,7 +253,7 @@ public partial class MainWindow : Window
     (double w, double h) ExpandedSize() => MinimalNow ? (610, 180) : _tab switch
     {
         Tab.Mixer => (ExpandedW, 238),
-        Tab.Settings => (ExpandedW, 304),
+        Tab.Settings => (ExpandedW, 346),
         _ => _mode switch
         {
             Mode.Media => (ExpandedW, 190),
@@ -773,6 +774,8 @@ public partial class MainWindow : Window
             AutoStartToggle.IsChecked = AutoStart.IsEnabled;
             FullscreenToggle.IsChecked = Settings.HideFullscreen;
             NotificationsToggle.IsChecked = Settings.Notifications;
+            VersionText.Text = $"J.A.D.I v{Updater.Current}";
+            if (_update == null && !_updating && UpdateText.Text.Length == 0) UpdateText.Text = "Busca la última versión en GitHub";
         }
         finally { _uiUpdating = false; }
     }
@@ -817,6 +820,55 @@ public partial class MainWindow : Window
     {
         Settings.Notifications = NotificationsToggle.IsChecked == true;
         Settings.Save();
+    }
+
+    // ======================= Actualizaciones =======================
+
+    Updater.Release? _update;
+    bool _updating;
+
+    async void Update_Click(object sender, RoutedEventArgs e)
+    {
+        if (_updating) return;
+        _updating = true;
+        UpdateButton.IsEnabled = false;
+        try
+        {
+            if (_update == null)
+            {
+                UpdateText.Text = "Buscando…";
+                _update = await Updater.CheckAsync();
+                if (_update == null)
+                {
+                    UpdateText.Text = $"Estás al día (v{Updater.Current})";
+                    return;
+                }
+                UpdateText.Text = $"Nueva versión {_update.Tag} disponible";
+                UpdateButton.Content = "Instalar";
+                return;
+            }
+
+            if (Updater.IsDevBuild)
+            {
+                UpdateText.Text = "Versión de desarrollo: actualiza con git";
+                return;
+            }
+            UpdateText.Text = "Descargando… 0%";
+            var progress = new Progress<double>(p => UpdateText.Text = $"Descargando… {p:P0}");
+            await Updater.InstallAsync(_update, progress);
+            UpdateText.Text = "Reiniciando…";
+            Application.Current.Shutdown();
+        }
+        catch (Exception ex)
+        {
+            Log.Write(ex);
+            UpdateText.Text = ex is HttpRequestException ? "No se pudo conectar con GitHub" : "No se pudo actualizar";
+        }
+        finally
+        {
+            _updating = false;
+            UpdateButton.IsEnabled = true;
+        }
     }
 
     // ======================= Notificaciones =======================
