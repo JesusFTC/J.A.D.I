@@ -46,6 +46,12 @@ static class Settings
     /// <summary>Mostrar en la isla las capturas de pantalla (Win + Mayús + S).</summary>
     public static bool ScreenshotNotice { get; set; } = true;
 
+    /// <summary>Ecualizador (Equalizer APO): encendido y ganancias en dB.</summary>
+    public static bool EqOn { get; set; }
+    public static int EqBass { get; set; }
+    public static int EqMid { get; set; }
+    public static int EqTreble { get; set; }
+
     public static void Load()
     {
         try
@@ -66,6 +72,10 @@ static class Settings
             if (k.GetValue("WeatherLat") is string wla && double.TryParse(wla, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var la)) WeatherLat = la;
             if (k.GetValue("WeatherLon") is string wlo && double.TryParse(wlo, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var lo)) WeatherLon = lo;
             if (k.GetValue("ScreenshotNotice") is int sn) ScreenshotNotice = sn != 0;
+            if (k.GetValue("EqOn") is int eo) EqOn = eo != 0;
+            if (k.GetValue("EqBass") is int eb) EqBass = Math.Clamp(eb, -12, 12);
+            if (k.GetValue("EqMid") is int em) EqMid = Math.Clamp(em, -12, 12);
+            if (k.GetValue("EqTreble") is int et) EqTreble = Math.Clamp(et, -12, 12);
         }
         catch (Exception ex) { Log.Write(ex); }
     }
@@ -88,6 +98,10 @@ static class Settings
             k.SetValue("WeatherLat", WeatherLat.ToString(System.Globalization.CultureInfo.InvariantCulture));
             k.SetValue("WeatherLon", WeatherLon.ToString(System.Globalization.CultureInfo.InvariantCulture));
             k.SetValue("ScreenshotNotice", ScreenshotNotice ? 1 : 0, RegistryValueKind.DWord);
+            k.SetValue("EqOn", EqOn ? 1 : 0, RegistryValueKind.DWord);
+            k.SetValue("EqBass", EqBass, RegistryValueKind.DWord);
+            k.SetValue("EqMid", EqMid, RegistryValueKind.DWord);
+            k.SetValue("EqTreble", EqTreble, RegistryValueKind.DWord);
         }
         catch (Exception ex) { Log.Write(ex); }
     }

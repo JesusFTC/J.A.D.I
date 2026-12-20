@@ -82,6 +82,11 @@ public sealed class AudioService : IDisposable
         }
     }
 
+    public string? DeviceId
+    {
+        get { try { return Device?.ID; } catch { return null; } }
+    }
+
     public string DeviceName
     {
         get

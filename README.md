@@ -35,6 +35,7 @@ Una isla dinámica para Windows, con animaciones suaves estilo macOS.
 - **Silenciar micrófono**: Ctrl + Alt + M o el botón en el Mezclador; el punto del micrófono se vuelve rojo.
 - **Lanzador de apps** en la Bandeja → Apps: arrastra accesos directos y ábrelos con un clic.
 - **Color de acento** propio en Ajustes (o automático según la portada).
+- **Ecualizador** (bajos, medios y agudos) en el Mezclador, con presets. Usa [Equalizer APO](https://sourceforge.net/projects/equalizerapo/) (gratis): J.A.D.I solo añade una línea a su configuración y la quita al apagarlo. Activa tus auriculares o altavoces en el configurador de Equalizer APO.
 - Se asoma unos segundos al cambiar de canción.
 - Se oculta en juegos y apps a pantalla completa (se puede desactivar en Ajustes).
 - Arranca sola con Windows (se puede desactivar en Ajustes).

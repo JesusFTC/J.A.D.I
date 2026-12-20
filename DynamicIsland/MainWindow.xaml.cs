@@ -103,6 +103,14 @@ public partial class MainWindow : Window
     bool _shelfApps, _micMuted, _shotDrag;
     string? _shotPath;
     MixerRow? _micRow;
+    // Ecualizador
+    bool _eqView;
+    string? _eqDevice;
+    DateTime _eqCheckedAt;
+    readonly Slider[] _eqSliders = new Slider[3];
+    readonly TextBlock[] _eqValues = new TextBlock[3];
+    System.Windows.Threading.DispatcherTimer? _eqTimer;
+    TextBlock? _eqEntryGlyph;
     Point? _notifDown;
     bool _batteryShown;
     double _glowR, _glowG, _glowB, _glowOpacity = 0.4;
@@ -187,6 +195,8 @@ public partial class MainWindow : Window
             WeatherBox.Text = Settings.WeatherCity;
             _ = RefreshWeatherAsync();
             CleanupShots();
+            BuildEq();
+            if (Settings.EqOn) ApplyEq();
             NotifyView.PreviewMouseLeftButtonDown += (_, e) => { _notifDown = e.GetPosition(NotifyView); _shotDrag = false; };
             NotifyView.MouseMove += NotifyView_MouseMove;
             WeatherBox.PreviewMouseLeftButtonDown += (_, _) => AllowKeyboard(true);
@@ -806,6 +816,209 @@ public partial class MainWindow : Window
         return row;
     }
 
+    // ======================= Ecualizador =======================
+
+    static readonly (string name, int bass, int mid, int treble)[] EqPresetList =
+    {
+        ("Plano", 0, 0, 0), ("Más bajos", 6, 0, 1), ("Voz clara", -2, 4, 2), ("Agudos", 0, 1, 5), ("Fiesta", 5, -1, 4),
+    };
+
+    FrameworkElement CreateEqEntry()
+    {
+        var icons = (FontFamily)FindResource("Icons");
+        _eqEntryGlyph = new TextBlock { Text = "\uE9E9", FontFamily = icons, FontSize = 18, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center };
+        var stack = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        stack.Children.Add(_eqEntryGlyph);
+        stack.Children.Add(new TextBlock
+        {
+            Text = "Ecualizador", FontSize = 10.5, Margin = new Thickness(0, 6, 0, 0), HorizontalAlignment = HorizontalAlignment.Center,
+            Foreground = new SolidColorBrush(Color.FromArgb(0xB3, 255, 255, 255)),
+        });
+        var button = new Button
+        {
+            Style = (Style)FindResource("CtrlButton"), Width = MixerColW + 4, Margin = new Thickness(2, 10, 0, 10),
+            Content = stack, ToolTip = "Bajos, medios y agudos (Equalizer APO)",
+        };
+        button.Click += (_, _) => ShowEq(true);
+        UpdateEqEntry();
+        return button;
+    }
+
+    void UpdateEqEntry()
+    {
+        if (_eqEntryGlyph != null)
+            _eqEntryGlyph.Foreground = Settings.EqOn ? (Brush)Resources["AccentBrush"] : Brushes.White;
+    }
+
+    void ShowEq(bool on)
+    {
+        if (on) EqualizerApo.ForgetActive(); // por si lo acabas de activar en el configurador
+        _eqView = on;
+        EqPanel.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+        var rest = on ? Visibility.Hidden : Visibility.Visible;
+        MasterHost.Visibility = MixerScroll.Visibility = rest;
+        foreach (var child in MixerPage.Children.OfType<Border>()) if (child != MasterHost) child.Visibility = rest;
+        if (on) RefreshEqUi();
+    }
+
+    void EqBack_Click(object sender, RoutedEventArgs e) => ShowEq(false);
+
+    void BuildEq()
+    {
+        string[] names = { "Bajos", "Medios", "Agudos" };
+        EqSliders.Children.Clear();
+        for (int i = 0; i < 3; i++)
+        {
+            int band = i;
+            var col = new Grid { Width = 62 };
+            col.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            col.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+            col.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            var value = new TextBlock
+            {
+                FontSize = 11.5, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center,
+                Margin = new Thickness(0, 8, 0, 6), Cursor = Cursors.Hand, ToolTip = "Doble clic: volver a 0",
+            };
+            var slider = new Slider
+            {
+                Style = (Style)FindResource("IslandSliderV"), Orientation = Orientation.Vertical,
+                Minimum = -12, Maximum = 12, SmallChange = 1, LargeChange = 3,
+                IsSnapToTickEnabled = true, TickFrequency = 1, HorizontalAlignment = HorizontalAlignment.Center,
+            };
+            slider.ValueChanged += (_, e) =>
+            {
+                _eqValues[band].Text = FmtDb((int)e.NewValue);
+                if (_uiUpdating) return;
+                SetBand(band, (int)Math.Round(e.NewValue));
+            };
+            slider.PreviewMouseWheel += (_, e) => { slider.Value += e.Delta > 0 ? 1 : -1; e.Handled = true; };
+            value.MouseLeftButtonDown += (_, e) => { if (e.ClickCount == 2) slider.Value = 0; };
+            var label = new TextBlock
+            {
+                Text = names[i], FontSize = 10.5, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 6, 0, 4),
+                Foreground = new SolidColorBrush(Color.FromArgb(0xB3, 255, 255, 255)),
+            };
+            Grid.SetRow(slider, 1);
+            Grid.SetRow(label, 2);
+            col.Children.Add(value);
+            col.Children.Add(slider);
+            col.Children.Add(label);
+            _eqSliders[i] = slider;
+            _eqValues[i] = value;
+            EqSliders.Children.Add(col);
+        }
+
+        EqPresets.Children.Clear();
+        foreach (var p in EqPresetList)
+        {
+            var b = new Button { Style = (Style)FindResource("TabButton"), Content = p.name, Height = 24, FontSize = 11.5, Margin = new Thickness(2, 0, 2, 4) };
+            b.Click += (_, _) =>
+            {
+                Settings.EqBass = p.bass; Settings.EqMid = p.mid; Settings.EqTreble = p.treble;
+                Settings.EqOn = true;
+                RefreshEqUi();
+                QueueEq();
+            };
+            EqPresets.Children.Add(b);
+        }
+    }
+
+    static string FmtDb(int v) => v > 0 ? $"+{v} dB" : $"{v} dB";
+
+    void SetBand(int band, int v)
+    {
+        if (band == 0) Settings.EqBass = v; else if (band == 1) Settings.EqMid = v; else Settings.EqTreble = v;
+        if (!Settings.EqOn) { Settings.EqOn = true; RefreshEqUi(); }
+        else HighlightPreset();
+        QueueEq();
+    }
+
+    void HighlightPreset()
+    {
+        for (int i = 0; i < EqPresetList.Length; i++)
+        {
+            var p = EqPresetList[i];
+            StyleTab((Button)EqPresets.Children[i], Settings.EqOn && p.bass == Settings.EqBass && p.mid == Settings.EqMid && p.treble == Settings.EqTreble);
+        }
+    }
+
+    void RefreshEqUi()
+    {
+        bool installed = EqualizerApo.Installed;
+        _uiUpdating = true;
+        try
+        {
+            _eqSliders[0].Value = Settings.EqBass;
+            _eqSliders[1].Value = Settings.EqMid;
+            _eqSliders[2].Value = Settings.EqTreble;
+            for (int i = 0; i < 3; i++) _eqValues[i].Text = FmtDb((int)_eqSliders[i].Value);
+            EqToggle.IsChecked = Settings.EqOn && installed;
+        }
+        finally { _uiUpdating = false; }
+        EqToggle.IsEnabled = installed;
+        EqSliders.IsEnabled = EqPresets.IsEnabled = installed;
+        EqSliders.Opacity = installed && Settings.EqOn ? 1 : 0.45;
+        EqConfigButton.Content = installed ? "Dispositivos" : "Descargar";
+        EqConfigButton.ToolTip = installed ? "Abrir el configurador de Equalizer APO" : "Descargar Equalizer APO (gratis)";
+        if (!installed)
+            EqStatus.Text = "Necesita Equalizer APO (gratis). Instálalo y elige tus auriculares o altavoces en su configurador.";
+        else if (EqStatus.Tag as string is { } error)
+            EqStatus.Text = error;
+        else if (!EqualizerApo.ActiveOn(EqualizerApo.GuidOf(_audio.DeviceId)))
+            EqStatus.Text = $"Equalizer APO no está activado en {_audio.DeviceName}: ábrelo en Dispositivos, márcalo y reinicia el PC.";
+        else
+            EqStatus.Text = Settings.EqOn ? $"Activo en {_audio.DeviceName}" : "Apagado";
+        HighlightPreset();
+        UpdateEqEntry();
+    }
+
+    void EqToggle_Click(object sender, RoutedEventArgs e)
+    {
+        Settings.EqOn = EqToggle.IsChecked == true;
+        RefreshEqUi();
+        QueueEq();
+    }
+
+    void EqConfig_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var target = EqualizerApo.Configurator ?? "https://sourceforge.net/projects/equalizerapo/";
+            AllowSetForegroundWindow(-1);
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(target) { UseShellExecute = true });
+        }
+        catch (Exception ex) { Log.Write(ex); }
+    }
+
+    /// <summary>Guardar y aplicar con un pequeño retraso, para no reescribir el archivo en cada paso de la barra.</summary>
+    void QueueEq()
+    {
+        Settings.Save();
+        _eqTimer ??= new System.Windows.Threading.DispatcherTimer(TimeSpan.FromMilliseconds(250),
+            System.Windows.Threading.DispatcherPriority.Background, (_, _) => { _eqTimer!.Stop(); ApplyEq(); }, Dispatcher);
+        _eqTimer.Stop();
+        _eqTimer.Start();
+    }
+
+    async void ApplyEq()
+    {
+        if (!EqualizerApo.Installed) return;
+        var device = EqualizerApo.GuidOf(_audio.DeviceId);
+        try
+        {
+            await EqualizerApo.ApplyAsync(Settings.EqOn, Settings.EqBass, Settings.EqMid, Settings.EqTreble, device);
+            _eqDevice = device;
+            EqStatus.Tag = null;
+        }
+        catch (Exception ex)
+        {
+            Log.Write("Ecualizador: " + ex.Message);
+            EqStatus.Tag = ex is UnauthorizedAccessException
+                ? "Windows no deja escribir en la carpeta de Equalizer APO" : "No se pudo aplicar el ecualizador";
+        }
+        if (_eqView) RefreshEqUi(); else UpdateEqEntry();
+    }
+
     void RefreshMixer()
     {
         _mixerRefreshedAt = DateTime.Now;
@@ -837,6 +1050,7 @@ public partial class MainWindow : Window
                 both.Children.Add(_micRow.Root);
                 SyncMic();
             }
+            both.Children.Add(CreateEqEntry());
             MasterHost.Child = both;
             SyncMaster(Math.Max(0, _audio.MasterVolume), _audio.Muted);
         }
@@ -2253,6 +2467,12 @@ public partial class MainWindow : Window
         if (_tab == Tab.Now) RefreshCalendar();
         if ((now - _privacyAt).TotalSeconds >= 2) CheckPrivacy(now);
         if (Settings.WeatherCity.Length > 0 && (now - _weatherAt).TotalMinutes >= 30) _ = RefreshWeatherAsync();
+        if (Settings.EqOn && (now - _eqCheckedAt).TotalSeconds >= 5)
+        {
+            // Si cambias de auriculares a altavoces, el ecualizador se mueve a la nueva salida
+            _eqCheckedAt = now;
+            if (EqualizerApo.GuidOf(_audio.DeviceId) != _eqDevice) ApplyEq();
+        }
         TickTimer(now);
         bool caps = CapsOn;
         if (caps != _caps) { _caps = caps; ShowHud(HudKind.Caps, caps ? 1 : 0); }

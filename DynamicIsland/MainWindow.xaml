@@ -669,6 +669,28 @@
                                           Focusable="False" PreviewMouseWheel="MixerScroll_Wheel">
                                 <StackPanel x:Name="MixerList" Orientation="Horizontal"/>
                             </ScrollViewer>
+                            <!-- Ecualizador (Equalizer APO) -->
+                            <Grid x:Name="EqPanel" Grid.ColumnSpan="3" Visibility="Collapsed" Margin="4,2,6,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel x:Name="EqSliders" Orientation="Horizontal"/>
+                                <StackPanel Grid.Column="1" Margin="14,8,0,0">
+                                    <Grid>
+                                        <TextBlock Text="Ecualizador" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                        <ToggleButton x:Name="EqToggle" Style="{StaticResource ToggleSwitch}" HorizontalAlignment="Right"
+                                                      VerticalAlignment="Center" Click="EqToggle_Click"/>
+                                    </Grid>
+                                    <TextBlock x:Name="EqStatus" FontSize="11" Foreground="#80FFFFFF" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                                    <WrapPanel x:Name="EqPresets" Margin="-2,10,0,0"/>
+                                    <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                        <Button Style="{StaticResource TabButton}" Content="‹ Mezclador" Height="24" FontSize="12" Background="#1AFFFFFF" Click="EqBack_Click"/>
+                                        <Button x:Name="EqConfigButton" Style="{StaticResource TabButton}" Content="Dispositivos" Height="24" FontSize="12"
+                                                Margin="6,0,0,0" Click="EqConfig_Click" ToolTip="Abrir el configurador de Equalizer APO"/>
+                                    </StackPanel>
+                                </StackPanel>
+                            </Grid>
                         </Grid>
 
                         <!-- ===== Página: Timer ===== -->
