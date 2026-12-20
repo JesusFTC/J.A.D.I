@@ -70,7 +70,7 @@ static class EqualizerApo
                     sb.AppendLine($"Filter: ON HSC Fc 8000 Hz Gain {treble} dB");
                     sb.AppendLine("Device: all");
                     File.WriteAllText(own, sb.ToString(), new UTF8Encoding(false));
-                    EnsureInclude(dir, true);
+                    if (!EnsureInclude(dir, true)) Touch(dir);
                 }
                 else
                 {
@@ -86,7 +86,19 @@ static class EqualizerApo
     /// Añade la línea Include al final de config.txt (guardando antes una copia exacta), o la quita
     /// devolviendo el archivo byte a byte a como estaba si nadie lo cambió entretanto.
     /// </summary>
-    static void EnsureInclude(string dir, bool present)
+    /// <summary>
+    /// Equalizer APO solo recarga cuando cambia config.txt (no los archivos incluidos):
+    /// se vuelve a escribir con el mismo contenido para que tome los cambios de jadi.txt.
+    /// </summary>
+    static void Touch(string dir)
+    {
+        var config = Path.Combine(dir, "config.txt");
+        var bytes = File.ReadAllBytes(config);
+        File.WriteAllBytes(config, bytes);
+    }
+
+    /// <returns>true si modificó config.txt.</returns>
+    static bool EnsureInclude(string dir, bool present)
     {
         var config = Path.Combine(dir, "config.txt");
         var backup = Path.Combine(dir, "config.txt.jadi-backup");
@@ -95,7 +107,7 @@ static class EqualizerApo
         var text = new UTF8Encoding(false).GetString(bytes, bom ? 3 : 0, bytes.Length - (bom ? 3 : 0));
         var nl = text.Contains("\r\n") ? "\r\n" : "\n";
         bool has = text.Split('\n').Any(l => l.Trim().Equals(IncludeLine, StringComparison.OrdinalIgnoreCase));
-        if (has == present) return;
+        if (has == present) return false;
 
         var enc = new UTF8Encoding(bom);
         if (present)
@@ -103,7 +115,7 @@ static class EqualizerApo
             File.Copy(config, backup, true);
             var sep = text.Length == 0 || text.EndsWith("\n") ? "" : nl;
             File.WriteAllText(config, text + sep + Marker + nl + IncludeLine + nl, enc);
-            return;
+            return true;
         }
 
         // Quitar: si lo único añadido desde la copia es nuestra línea, volver a la copia exacta
@@ -116,7 +128,7 @@ static class EqualizerApo
                 if (added.Replace("\r", "").Trim() == Marker + "\n" + IncludeLine)
                 {
                     File.WriteAllBytes(config, original);
-                    return;
+                    return true;
                 }
             }
         }
@@ -125,6 +137,7 @@ static class EqualizerApo
         lines.RemoveAll(l => l.Trim().Equals(IncludeLine, StringComparison.OrdinalIgnoreCase) || l.Trim() == Marker);
         while (lines.Count > 0 && lines[^1].Length == 0) lines.RemoveAt(lines.Count - 1);
         File.WriteAllText(config, string.Join(nl, lines) + nl, enc);
+        return true;
     }
 
     /// <summary>
