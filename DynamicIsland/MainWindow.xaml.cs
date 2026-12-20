@@ -19,7 +19,7 @@ namespace DynamicIsland;
 public partial class MainWindow : Window
 {
     enum Mode { Idle, Media, Audio }
-    enum Tab { Now, Mixer, Settings, Timer, Shelf }
+    enum Tab { Now, Mixer, Settings, Timer, Shelf, Tools }
 
     const double WinW = 720;
     const double CalendarW = 185; // columna del calendario en la página Música
@@ -71,6 +71,20 @@ public partial class MainWindow : Window
     MixerRow? _masterRow;
     IntPtr _hwnd;
     bool _fsHidden;
+
+    // Velocidad de red, descargas, recordatorios, nota y uso del PC
+    readonly NetSpeed _net = new();
+    readonly Downloads _downloads = new();
+    readonly SystemStats _stats = new();
+    List<Reminder> _reminders = Reminders.Load();
+    DateTime _secondAt, _netShowUntil;
+    int _netHeavy;
+    bool _netShown, _netUp, _netDl;
+    string? _dlPath;
+    int _toolsSub; // 0 nota, 1 recordatorios, 2 sistema
+    bool _kbOn;
+    DispatcherTimer? _noteTimer;
+    (TextBlock value, Border fill)[]? _statRows;
     int _fsCounter;
     DateTime _batteryAt;
     // Aviso compacto (HUD): volumen, brillo o carga
@@ -165,6 +179,11 @@ public partial class MainWindow : Window
             if (!_hoverWanted && Island.IsMouseCaptureWithin) { _hoverTimer.Start(); return; }
             if (_hover == _hoverWanted) return;
             _hover = _hoverWanted;
+            if (!_hover)
+            {
+                SaveNote();
+                if (_kbOn) AllowKeyboard(false);
+            }
             UpdateTargets();
         };
 
@@ -200,11 +219,18 @@ public partial class MainWindow : Window
             NotifyView.PreviewMouseLeftButtonDown += (_, e) => { _notifDown = e.GetPosition(NotifyView); _shotDrag = false; };
             NotifyView.MouseMove += NotifyView_MouseMove;
             WeatherBox.PreviewMouseLeftButtonDown += (_, _) => AllowKeyboard(true);
+            NoteBox.PreviewMouseLeftButtonDown += (_, _) => { if (!_kbOn) AllowKeyboard(true, NoteBox); };
+            RemindBox.PreviewMouseLeftButtonDown += (_, _) => { if (!_kbOn) AllowKeyboard(true, RemindBox); };
+            NoteBox.KeyDown += (_, e) => { if (e.Key == Key.Escape) { SaveNote(); AllowKeyboard(false); } };
+            LoadNote();
+            if (Settings.NightMode) SetNight(true, save: false);
+            BuildStats();
+            _downloads.Completed += path => Dispatcher.InvokeAsync(() => OnDownloadDone(path));
             Deactivated += (_, _) => { if (WeatherBox.IsKeyboardFocusWithin) ApplyWeatherCity(); };
             try { await _media.StartAsync(); }
             catch (Exception ex) { Log.Write(ex); }
         };
-        Closed += (_, _) => { _audio.Dispose(); _notify.Dispose(); _brightness.Dispose(); _bt.Dispose(); _clipboard.Detach(); UnregisterHotKey(_hwnd, HotkeyId); UnregisterHotKey(_hwnd, MicHotkeyId); };
+        Closed += (_, _) => { _audio.Dispose(); _notify.Dispose(); _brightness.Dispose(); _bt.Dispose(); _clipboard.Detach(); _downloads.Dispose(); SaveNote(); _night?.Close(); UnregisterHotKey(_hwnd, HotkeyId); UnregisterHotKey(_hwnd, MicHotkeyId); };
         SystemEvents.DisplaySettingsChanged += (_, _) => Dispatcher.InvokeAsync(PositionWindow);
     }
 
@@ -243,6 +269,10 @@ public partial class MainWindow : Window
         _focusMenu = new MenuItem { Header = "Concentración", IsCheckable = true };
         _focusMenu.Click += (_, _) => SetFocus(_focusMenu.IsChecked);
         menu.Items.Add(_focusMenu);
+        var night = new MenuItem { Header = "Modo noche" };
+        night.Click += (_, _) => ToggleNight();
+        menu.Opened += (_, _) => night.IsChecked = _night != null;
+        menu.Items.Add(night);
         menu.Items.Add(mixer);
         menu.Items.Add(settings);
         menu.Items.Add(new Separator());
@@ -332,6 +362,7 @@ public partial class MainWindow : Window
         Tab.Mixer => (ExpandedW, 238),
         Tab.Timer => (ExpandedW, 240),
         Tab.Shelf => (ExpandedW, 196),
+        Tab.Tools => (ExpandedW, 262),
         Tab.Settings => (ExpandedW, 536),
         _ => _mode switch
         {
@@ -410,7 +441,7 @@ public partial class MainWindow : Window
     bool TimerActive => _timerEnd != null || _timerLeft != _timerSet;
 
     /// <summary>Elementos en el centro de la píldora: cuenta atrás, micro, cámara.</summary>
-    int CenterItems => (_focusManual ? 1 : 0) + (TimerActive ? 1 : 0) + (_micOn ? 1 : 0) + (_camOn ? 1 : 0);
+    int CenterItems => (_focusManual ? 1 : 0) + (TimerActive ? 1 : 0) + (_micOn ? 1 : 0) + (_camOn ? 1 : 0) + (_netShown ? 1 : 0);
 
     /// <summary>Ancho de la píldora en reposo según lo que muestre (hora, batería, timer, puntos).</summary>
     double IdleExtra(double baseW)
@@ -422,6 +453,7 @@ public partial class MainWindow : Window
         if (TimerActive) w += 62;
         if (_micOn) w += 14;
         if (_camOn) w += 14;
+        if (_netShown) w += 72 + (_netUp ? 76 : 0) + (_netDl ? 52 : 0);
         return w;
     }
 
@@ -436,12 +468,15 @@ public partial class MainWindow : Window
         SettingsPage.Visibility = tab == Tab.Settings ? Visibility.Visible : Visibility.Collapsed;
         TimerPage.Visibility = tab == Tab.Timer ? Visibility.Visible : Visibility.Collapsed;
         ShelfPage.Visibility = tab == Tab.Shelf ? Visibility.Visible : Visibility.Collapsed;
+        ToolsPage.Visibility = tab == Tab.Tools ? Visibility.Visible : Visibility.Collapsed;
 
         StyleTab(TabNowButton, tab == Tab.Now);
         StyleTab(TabMixerButton, tab == Tab.Mixer);
         StyleTab(TabSettingsButton, tab == Tab.Settings);
         StyleTab(TabTimerButton, tab == Tab.Timer);
         StyleTab(TabShelfButton, tab == Tab.Shelf);
+        StyleTab(TabToolsButton, tab == Tab.Tools);
+        if (tab == Tab.Tools) RefreshTools();
         if (tab == Tab.Shelf) RefreshShelf();
         if (tab == Tab.Timer) UpdateTimerUi();
 
@@ -452,7 +487,7 @@ public partial class MainWindow : Window
 
         if (changed && animate)
         {
-            FrameworkElement page = tab switch { Tab.Mixer => MixerPage, Tab.Settings => SettingsPage, Tab.Timer => TimerPage, Tab.Shelf => ShelfPage, _ => NowPage };
+            FrameworkElement page = tab switch { Tab.Mixer => MixerPage, Tab.Settings => SettingsPage, Tab.Timer => TimerPage, Tab.Shelf => ShelfPage, Tab.Tools => ToolsPage, _ => NowPage };
             page.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(260)) { EasingFunction = new CubicEase() });
         }
         if (changed) UpdateTargets();
@@ -468,6 +503,7 @@ public partial class MainWindow : Window
     void TabMixer_Click(object sender, RoutedEventArgs e) => SetTab(Tab.Mixer);
     void TabTimer_Click(object sender, RoutedEventArgs e) => SetTab(Tab.Timer);
     void TabShelf_Click(object sender, RoutedEventArgs e) => SetTab(Tab.Shelf);
+    void TabTools_Click(object sender, RoutedEventArgs e) => SetTab(Tab.Tools);
     void TabSettings_Click(object sender, RoutedEventArgs e) => SetTab(_tab == Tab.Settings ? Tab.Now : Tab.Settings);
 
     // ======================= Medios =======================
@@ -1299,13 +1335,14 @@ public partial class MainWindow : Window
     void WeatherBox_LostFocus(object sender, KeyboardFocusChangedEventArgs e) => ApplyWeatherCity();
 
     /// <summary>La isla normalmente no toma el teclado; se permite solo mientras escribes la ciudad.</summary>
-    void AllowKeyboard(bool on)
+    void AllowKeyboard(bool on, Control? target = null)
     {
         const int GWL_EXSTYLE = -20, WS_EX_NOACTIVATE = 0x08000000;
+        _kbOn = on;
         int ex = GetWindowLong(_hwnd, GWL_EXSTYLE);
         SetWindowLong(_hwnd, GWL_EXSTYLE, on ? ex & ~WS_EX_NOACTIVATE : ex | WS_EX_NOACTIVATE);
-        if (on) { Activate(); WeatherBox.Focus(); }
-        else if (WeatherBox.IsKeyboardFocused) Keyboard.ClearFocus();
+        if (on) { Activate(); (target ?? WeatherBox).Focus(); }
+        else if (Keyboard.FocusedElement is TextBox) Keyboard.ClearFocus();
     }
 
     // ======================= Capturas de pantalla =======================
@@ -2197,6 +2234,12 @@ public partial class MainWindow : Window
             try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(_shotPath) { UseShellExecute = true }); }
             catch (Exception ex) { Log.Write(ex); }
         }
+        else if (_currentNotif?.AppId == "jadi.dl" && _dlPath != null)
+        {
+            try { System.Diagnostics.Process.Start("explorer.exe", $"/select,\"{_dlPath}\""); }
+            catch (Exception ex) { Log.Write(ex); }
+        }
+        else if (_currentNotif?.AppId == "jadi.reminder") { }
         else if (_currentNotif != null) OpenNotification(_currentNotif);
         _notifUntil = DateTime.Now;
         CheckNotification(DateTime.Now);
@@ -2257,6 +2300,8 @@ public partial class MainWindow : Window
         if (id == "jadi.timer") return ("Timer", ColorUtil.Hex("#FF9F0A"), "\uE916");
         if (id == "jadi.bt") return ("Bluetooth", ColorUtil.Hex("#0A84FF"), "\uE7F6");
         if (id == "jadi.shot") return ("Captura", ColorUtil.Hex("#636366"), "\uE722");
+        if (id == "jadi.dl") return ("Descargas", ColorUtil.Hex("#0A84FF"), "\uE896");
+        if (id == "jadi.reminder") return ("Recordatorio", ColorUtil.Hex("#FF9F0A"), "\uE823");
         if (id == "jadi.focus") return ("Concentración", ColorUtil.Hex("#5E5CE6"), "\uE708");
         if (id.Contains("whatsapp") || site.Contains("whatsapp")) return ("WhatsApp", ColorUtil.Hex("#25D366"), chat);
         if (id.Contains("instagram") || site.Contains("instagram")) return ("Instagram", ColorUtil.Hex("#E1306C"), "\uE722");
@@ -2476,6 +2521,7 @@ public partial class MainWindow : Window
             if (EqualizerApo.GuidOf(_audio.DeviceId) != _eqDevice || !EqualizerApo.IncludePresent()) ApplyEq();
         }
         TickTimer(now);
+        if ((now - _secondAt).TotalSeconds >= 1) { _secondAt = now; EverySecond(now); }
         bool caps = CapsOn;
         if (caps != _caps) { _caps = caps; ShowHud(HudKind.Caps, caps ? 1 : 0); }
         CheckNotification(now);

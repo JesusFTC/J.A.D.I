@@ -36,6 +36,13 @@ Una isla dinámica para Windows, con animaciones suaves estilo macOS.
 - **Lanzador de apps** en la Bandeja → Apps: arrastra accesos directos y ábrelos con un clic.
 - **Color de acento** propio en Ajustes (o automático según la portada).
 - **Ecualizador** (bajos, medios y agudos) en el Mezclador, con presets. Usa [Equalizer APO](https://sourceforge.net/projects/equalizerapo/) (gratis): J.A.D.I solo añade una línea a su configuración y la quita al apagarlo. Activa tus auriculares o altavoces en el configurador de Equalizer APO.
+- **Velocidad de internet** en la píldora (bajada y subida), solo mientras descargas algo.
+- **Descargas del navegador** (Chrome, Edge, Brave, Opera, Firefox): barrita en la píldora mientras bajan y aviso al terminar (clic para ver el archivo). Las copias de archivos de Windows no se pueden detectar.
+- **Pestaña Más** (icono de nota junto al engranaje):
+  - **Nota** rápida que se guarda sola.
+  - **Recordatorios** en lenguaje natural: "llamar a mamá en 20 min", "pagar la luz a las 18:30", "mañana a las 9 dentista".
+  - **Sistema**: uso de CPU y RAM; en tarjetas NVIDIA, también uso, temperatura y memoria de la GPU.
+  - **Modo noche**: tono cálido en toda la pantalla con intensidad ajustable (también con clic derecho > Modo noche).
 - Se asoma unos segundos al cambiar de canción.
 - Se oculta en juegos y apps a pantalla completa (se puede desactivar en Ajustes).
 - Arranca sola con Windows (se puede desactivar en Ajustes).

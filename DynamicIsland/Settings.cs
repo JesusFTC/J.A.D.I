@@ -52,6 +52,12 @@ static class Settings
     public static int EqMid { get; set; }
     public static int EqTreble { get; set; }
 
+    public static bool NightMode { get; set; }
+    public static int NightLevel { get; set; } = 5;
+
+    /// <summary>Recordatorios pendientes: "ticks|texto".</summary>
+    public static List<string> Reminders { get; set; } = new();
+
     public static void Load()
     {
         try
@@ -75,6 +81,9 @@ static class Settings
             if (k.GetValue("EqOn") is int eo) EqOn = eo != 0;
             if (k.GetValue("EqBass") is int eb) EqBass = Math.Clamp(eb, -12, 12);
             if (k.GetValue("EqMid") is int em) EqMid = Math.Clamp(em, -12, 12);
+            if (k.GetValue("NightMode") is int nm) NightMode = nm != 0;
+            if (k.GetValue("NightLevel") is int nl) NightLevel = Math.Clamp(nl, 1, 40);
+            if (k.GetValue("Reminders") is string[] rem) Reminders = rem.Where(f => f.Length > 0).ToList();
             if (k.GetValue("EqTreble") is int et) EqTreble = Math.Clamp(et, -12, 12);
         }
         catch (Exception ex) { Log.Write(ex); }
@@ -102,6 +111,9 @@ static class Settings
             k.SetValue("EqBass", EqBass, RegistryValueKind.DWord);
             k.SetValue("EqMid", EqMid, RegistryValueKind.DWord);
             k.SetValue("EqTreble", EqTreble, RegistryValueKind.DWord);
+            k.SetValue("NightMode", NightMode ? 1 : 0, RegistryValueKind.DWord);
+            k.SetValue("NightLevel", NightLevel, RegistryValueKind.DWord);
+            k.SetValue("Reminders", Reminders.ToArray(), RegistryValueKind.MultiString);
         }
         catch (Exception ex) { Log.Write(ex); }
     }

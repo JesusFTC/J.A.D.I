@@ -321,6 +321,15 @@
                             <TextBlock x:Name="TimerCompactText" FontSize="12" FontWeight="SemiBold" Foreground="#FF9F0A" Margin="5,0,0,0"
                                        VerticalAlignment="Center" Typography.NumeralAlignment="Tabular"/>
                         </StackPanel>
+                        <StackPanel x:Name="NetPanel" Orientation="Horizontal" VerticalAlignment="Center" Margin="7,0,0,0" Visibility="Collapsed" ToolTip="Velocidad de internet">
+                            <TextBlock x:Name="NetDownGlyph" Text="&#xE74B;" FontFamily="{StaticResource Icons}" FontSize="10" Foreground="#64D2FF" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="NetDownText" FontSize="11.5" FontWeight="SemiBold" Foreground="#B3FFFFFF" Margin="3,0,0,0"
+                                       VerticalAlignment="Center" Typography.NumeralAlignment="Tabular"/>
+                            <TextBlock x:Name="NetUpGlyph" Text="&#xE74A;" FontFamily="{StaticResource Icons}" FontSize="10" Foreground="#30D158"
+                                       VerticalAlignment="Center" Margin="8,0,0,0"/>
+                            <TextBlock x:Name="NetUpText" FontSize="11.5" FontWeight="SemiBold" Foreground="#B3FFFFFF" Margin="3,0,0,0"
+                                       VerticalAlignment="Center" Typography.NumeralAlignment="Tabular"/>
+                        </StackPanel>
                         <Ellipse x:Name="MicDot" Width="7" Height="7" Fill="#FF9F0A" Margin="8,0,0,0" VerticalAlignment="Center"
                                  Visibility="Collapsed" ToolTip="Micrófono en uso"/>
                         <Ellipse x:Name="CamDot" Width="7" Height="7" Fill="#30D158" Margin="6,0,0,0" VerticalAlignment="Center"
@@ -340,6 +349,14 @@
                     <!-- Reposo: hora discreta -->
                     <TextBlock x:Name="CompactClock" HorizontalAlignment="Center" VerticalAlignment="Center"
                                FontSize="12" FontWeight="SemiBold" Foreground="#8CFFFFFF" Visibility="Collapsed"/>
+
+                    <!-- Descarga del navegador en curso -->
+                    <Grid x:Name="DownloadBar" Height="2" VerticalAlignment="Bottom" Margin="20,0,20,3" ClipToBounds="True" Visibility="Collapsed">
+                        <Border CornerRadius="1" Background="#26FFFFFF"/>
+                        <Border x:Name="DownloadRun" Width="46" CornerRadius="1" Background="#64D2FF" HorizontalAlignment="Left">
+                            <Border.RenderTransform><TranslateTransform x:Name="DownloadShift"/></Border.RenderTransform>
+                        </Border>
+                    </Grid>
 
                     <!-- Aviso de volumen -->
                     <Grid x:Name="VolumeHud" Visibility="Collapsed" Margin="14,0,14,0">
@@ -427,6 +444,10 @@
                                 </StackPanel>
                             </Button>
                         </StackPanel>
+                        <Button x:Name="TabToolsButton" Style="{StaticResource TabButton}" Padding="0" Width="28" Margin="0,0,32,0"
+                                HorizontalAlignment="Right" Click="TabTools_Click" ToolTip="Notas, recordatorios y uso del PC">
+                            <TextBlock Text="&#xE70B;" FontFamily="{StaticResource Icons}" FontSize="14"/>
+                        </Button>
                         <Button x:Name="TabSettingsButton" Style="{StaticResource TabButton}" Padding="0" Width="28"
                                 HorizontalAlignment="Right" Click="TabSettings_Click">
                             <Grid>
@@ -564,6 +585,11 @@
                                     <Border CornerRadius="14" Background="#1FFFFFFF" Margin="8,0,0,0">
                                         <Button Style="{StaticResource CtrlButton}" Width="34" Height="28" ToolTip="Bandeja" Click="TabShelf_Click">
                                             <TextBlock Text="&#xE7B8;" FontFamily="{StaticResource Icons}" FontSize="13" Foreground="White"/>
+                                        </Button>
+                                    </Border>
+                                    <Border CornerRadius="14" Background="#1FFFFFFF" Margin="8,0,0,0">
+                                        <Button Style="{StaticResource CtrlButton}" Width="34" Height="28" ToolTip="Notas, recordatorios y uso del PC" Click="TabTools_Click">
+                                            <TextBlock Text="&#xE70B;" FontFamily="{StaticResource Icons}" FontSize="13" Foreground="White"/>
                                         </Button>
                                     </Border>
                                     <Border CornerRadius="14" Background="#1FFFFFFF" Margin="8,0,0,0">
@@ -777,6 +803,65 @@
                                 </StackPanel>
                                 <Button Style="{StaticResource TabButton}" Content="Vaciar" Background="#1AFFFFFF" HorizontalAlignment="Right"
                                         Height="24" FontSize="12" Click="ShelfClear_Click"/>
+                            </Grid>
+                        </Grid>
+
+                        <!-- ===== Página: Más (nota, recordatorios, sistema) ===== -->
+                        <Grid x:Name="ToolsPage" Margin="14,4,14,12" Visibility="Collapsed">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="*"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+                            <Border CornerRadius="16" BorderBrush="#26FFFFFF" BorderThickness="1.5">
+                                <Grid>
+                                    <!-- Nota -->
+                                    <Grid x:Name="NotePanel">
+                                        <TextBlock x:Name="NoteHint" Text="Escribe una nota: se guarda sola" FontSize="13" Foreground="#59FFFFFF"
+                                                   Margin="16,12,16,0" IsHitTestVisible="False"/>
+                                        <TextBox x:Name="NoteBox" Background="Transparent" BorderThickness="0" Foreground="White" CaretBrush="White"
+                                                 FontSize="13" Padding="12,10,12,8" AcceptsReturn="True" AcceptsTab="True" TextWrapping="Wrap"
+                                                 VerticalScrollBarVisibility="Auto" SelectionBrush="#660A84FF" TextChanged="NoteBox_TextChanged"/>
+                                    </Grid>
+                                    <!-- Recordatorios -->
+                                    <Grid x:Name="RemindPanel" Visibility="Collapsed" Margin="10,10,10,8">
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto"/>
+                                            <RowDefinition Height="*"/>
+                                        </Grid.RowDefinitions>
+                                        <Border CornerRadius="10" Background="#1AFFFFFF" Height="30">
+                                            <Grid>
+                                                <TextBlock x:Name="RemindPlaceholder" Text="Ej.: llamar a mamá en 20 min · pagar a las 18:30" FontSize="12"
+                                                           Foreground="#59FFFFFF" VerticalAlignment="Center" Margin="12,0,0,0" IsHitTestVisible="False"/>
+                                                <TextBox x:Name="RemindBox" Background="Transparent" BorderThickness="0" Foreground="White" CaretBrush="White"
+                                                         FontSize="12" VerticalAlignment="Center" Margin="10,0,90,0" KeyDown="RemindBox_KeyDown"
+                                                         TextChanged="RemindBox_TextChanged" SelectionBrush="#660A84FF"/>
+                                                <TextBlock x:Name="RemindPreview" FontSize="11" Foreground="#80FFFFFF" HorizontalAlignment="Right"
+                                                           VerticalAlignment="Center" Margin="0,0,12,0"/>
+                                            </Grid>
+                                        </Border>
+                                        <ScrollViewer Grid.Row="1" Margin="0,6,0,0" VerticalScrollBarVisibility="Hidden" Focusable="False">
+                                            <StackPanel x:Name="RemindList"/>
+                                        </ScrollViewer>
+                                        <TextBlock x:Name="RemindEmpty" Grid.Row="1" Text="Sin recordatorios pendientes" FontSize="12" Foreground="#66FFFFFF"
+                                                   HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                    </Grid>
+                                    <!-- Sistema -->
+                                    <StackPanel x:Name="StatsPanel" Visibility="Collapsed" Margin="16,14,16,10"/>
+                                </Grid>
+                            </Border>
+                            <Grid Grid.Row="1" Margin="0,6,0,0">
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Button x:Name="ToolsNoteButton" Style="{StaticResource TabButton}" Content="Nota" Height="24" FontSize="12" Click="ToolsNote_Click"/>
+                                    <Button x:Name="ToolsRemindButton" Style="{StaticResource TabButton}" Content="Recordatorios" Height="24" FontSize="12" Margin="4,0,0,0" Click="ToolsRemind_Click"/>
+                                    <Button x:Name="ToolsStatsButton" Style="{StaticResource TabButton}" Content="Sistema" Height="24" FontSize="12" Margin="4,0,0,0" Click="ToolsStats_Click"/>
+                                </StackPanel>
+                                <Button x:Name="NightButton" Style="{StaticResource TabButton}" Background="#1AFFFFFF" HorizontalAlignment="Right"
+                                        Height="24" FontSize="12" Click="Night_Click" ToolTip="Tono cálido en toda la pantalla">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="&#xE708;" FontFamily="{StaticResource Icons}" FontSize="11" VerticalAlignment="Center" Margin="0,1,6,0"/>
+                                        <TextBlock x:Name="NightText" Text="Modo noche" VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                </Button>
                             </Grid>
                         </Grid>
 
