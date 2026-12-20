@@ -150,6 +150,18 @@ static class EqualizerApo
         return false;
     }
 
+    /// <summary>¿Sigue la línea Include en config.txt? (el Editor de Equalizer APO la borra al guardar)</summary>
+    public static bool IncludePresent()
+    {
+        try
+        {
+            var dir = ConfigDir;
+            return dir != null && File.ReadLines(Path.Combine(dir, "config.txt"))
+                .Any(l => l.Trim().Equals(IncludeLine, StringComparison.OrdinalIgnoreCase));
+        }
+        catch { return true; }
+    }
+
     static readonly Dictionary<string, bool> ActiveCache = new();
 
     /// <summary>¿Está Equalizer APO activado en esta salida? (se elige en su configurador)</summary>

@@ -2472,7 +2472,8 @@ public partial class MainWindow : Window
         {
             // Si cambias de auriculares a altavoces, el ecualizador se mueve a la nueva salida
             _eqCheckedAt = now;
-            if (EqualizerApo.GuidOf(_audio.DeviceId) != _eqDevice) ApplyEq();
+            // y si el Editor de Equalizer APO quitó nuestra línea al guardar, se vuelve a poner
+            if (EqualizerApo.GuidOf(_audio.DeviceId) != _eqDevice || !EqualizerApo.IncludePresent()) ApplyEq();
         }
         TickTimer(now);
         bool caps = CapsOn;
