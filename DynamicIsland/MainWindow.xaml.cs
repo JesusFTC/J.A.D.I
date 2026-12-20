@@ -94,6 +94,8 @@ public partial class MainWindow : Window
     readonly ClipboardHistory _clipboard = new();
     bool _shelfClip, _caps;
     int _focusMissed;
+    bool _focusManual;
+    bool FocusActive => _focusManual || (Settings.FocusMode && _timerEnd != null);
     const int HotkeyId = 0x4A41; // "JA"
     const int MicHotkeyId = 0x4A42;
     // Clima, capturas, micrófono, lanzador
@@ -217,6 +219,8 @@ public partial class MainWindow : Window
         SetWindowLong(hwnd, GWL_EXSTYLE, GetWindowLong(hwnd, GWL_EXSTYLE) | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE);
     }
 
+    MenuItem? _focusMenu;
+
     void BuildContextMenu()
     {
         var menu = new ContextMenu();
@@ -226,6 +230,9 @@ public partial class MainWindow : Window
         exit.Click += (_, _) => Application.Current.Shutdown();
         var mixer = new MenuItem { Header = "Mezclador" };
         mixer.Click += (_, _) => { _hover = _hoverWanted = true; SetTab(Tab.Mixer); UpdateTargets(); };
+        _focusMenu = new MenuItem { Header = "Concentración", IsCheckable = true };
+        _focusMenu.Click += (_, _) => SetFocus(_focusMenu.IsChecked);
+        menu.Items.Add(_focusMenu);
         menu.Items.Add(mixer);
         menu.Items.Add(settings);
         menu.Items.Add(new Separator());
@@ -393,7 +400,7 @@ public partial class MainWindow : Window
     bool TimerActive => _timerEnd != null || _timerLeft != _timerSet;
 
     /// <summary>Elementos en el centro de la píldora: cuenta atrás, micro, cámara.</summary>
-    int CenterItems => (TimerActive ? 1 : 0) + (_micOn ? 1 : 0) + (_camOn ? 1 : 0);
+    int CenterItems => (_focusManual ? 1 : 0) + (TimerActive ? 1 : 0) + (_micOn ? 1 : 0) + (_camOn ? 1 : 0);
 
     /// <summary>Ancho de la píldora en reposo según lo que muestre (hora, batería, timer, puntos).</summary>
     double IdleExtra(double baseW)
@@ -1358,8 +1365,9 @@ public partial class MainWindow : Window
     void UpdateCenterMargins()
     {
         // Sin separación delante del primer elemento visible
-        MicDot.Margin = new Thickness(TimerActive ? 8 : 0, 0, 0, 0);
-        CamDot.Margin = new Thickness(TimerActive || _micOn ? 6 : 0, 0, 0, 0);
+        TimerCompact.Margin = new Thickness(_focusManual ? 7 : 0, 0, 0, 0);
+        MicDot.Margin = new Thickness(TimerActive ? 8 : _focusManual ? 7 : 0, 0, 0, 0);
+        CamDot.Margin = new Thickness(TimerActive || _micOn || _focusManual ? 6 : 0, 0, 0, 0);
     }
 
     // ======================= Timer =======================
@@ -1387,7 +1395,9 @@ public partial class MainWindow : Window
         TimerCompactText.Text = FmtTimer(left);
         TimerPlayIcon.Data = _timerEnd != null ? PauseGeo : PlayGeo;
         TimerCompact.Visibility = TimerActive ? Visibility.Visible : Visibility.Collapsed;
-        TimerFocusText.Visibility = _timerEnd != null && Settings.FocusMode ? Visibility.Visible : Visibility.Collapsed;
+        TimerFocusText.Visibility = FocusActive ? Visibility.Visible : Visibility.Collapsed;
+        TimerFocusText.Text = _focusManual ? "Concentración activada: las notificaciones esperan"
+            : "Concentración: las notificaciones esperan a que termine";
         var fg = _timerEnd != null ? new SolidColorBrush(CustomAccent ?? ColorUtil.Hex("#FF9F0A")) : Brushes.White;
         TimerMinText.Foreground = TimerSecText.Foreground = TimerColon.Foreground = fg;
         UpdateCenterMargins();
@@ -1404,8 +1414,11 @@ public partial class MainWindow : Window
             UpdateTargets();
             System.Media.SystemSounds.Exclamation.Play();
             var body = $"Temporizador de {FmtTimer(_timerSet)}";
-            if (_focusMissed > 0) body += $" · {_focusMissed} {(_focusMissed == 1 ? "notificación" : "notificaciones")} mientras tanto";
-            _focusMissed = 0;
+            if (!_focusManual)
+            {
+                if (_focusMissed > 0) body += $" · {_focusMissed} {(_focusMissed == 1 ? "notificación" : "notificaciones")} mientras tanto";
+                _focusMissed = 0;
+            }
             var alert = new IslandNotification("jadi.timer", "¡Se acabó el tiempo!", body, null, null, null);
             if (DateTime.Now < _notifUntil) _notifQueue.Enqueue(alert);
             else ShowNotification(alert);
@@ -1419,14 +1432,34 @@ public partial class MainWindow : Window
     /// <summary>Al pausar o reiniciar: resumen de lo que llegó durante la concentración.</summary>
     void FlushFocusSummary()
     {
-        if (_focusMissed == 0) return;
+        if (_focusManual || _focusMissed == 0) return;
         int n = _focusMissed;
         _focusMissed = 0;
         var summary = new IslandNotification("jadi.focus", "Mientras te concentrabas",
-            $"Llegaron {n} {(n == 1 ? "notificación" : "notificaciones")} · están en el centro de notificaciones", null, null, null);
+            n == 1 ? "Llegó 1 notificación · está en el centro de notificaciones"
+                : $"Llegaron {n} notificaciones · están en el centro de notificaciones", null, null, null);
         if (DateTime.Now < _notifUntil) _notifQueue.Enqueue(summary);
         else ShowNotification(summary);
     }
+
+    /// <summary>Concentración manual: sin notificaciones hasta que la quites, con o sin timer.</summary>
+    void SetFocus(bool on)
+    {
+        if (on == _focusManual) return;
+        _focusManual = on;
+        // Al quitarla se muestra el resumen, salvo que el timer siga concentrado
+        if (!on && !(_timerEnd != null && Settings.FocusMode)) FlushFocusSummary();
+        FocusGlyph.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+        FocusButtonGlyph.Foreground = on ? new SolidColorBrush(ColorUtil.Hex("#8E8CFF")) : Brushes.White;
+        FocusButton.Background = on ? new SolidColorBrush(Color.FromArgb(0x33, 0x8E, 0x8C, 0xFF)) : null;
+        FocusButton.ToolTip = on ? "Dejar de concentrarse" : "Concentrarse: silenciar notificaciones";
+        if (_focusMenu != null) _focusMenu.IsChecked = on;
+        UpdateTimerUi();
+        UpdateCenterMargins();
+        UpdateTargets();
+    }
+
+    void Focus_Click(object sender, RoutedEventArgs e) => SetFocus(!_focusManual);
 
     void TimerStart_Click(object sender, RoutedEventArgs e)
     {
@@ -1876,7 +1909,7 @@ public partial class MainWindow : Window
     {
         if (!Settings.Notifications || _fsHidden) return;
         // Modo concentración: con el timer en marcha, solo se cuentan
-        if (Settings.FocusMode && _timerEnd != null && !n.AppId.StartsWith("jadi.")) { _focusMissed++; return; }
+        if (FocusActive && !n.AppId.StartsWith("jadi.")) { _focusMissed++; return; }
         if (DateTime.Now < _notifUntil)
         {
             if (_notifQueue.Count < 3) _notifQueue.Enqueue(n);

@@ -314,6 +314,8 @@
 
                     <!-- Centro: cuenta atrás del timer y avisos de micrófono/cámara -->
                     <StackPanel x:Name="CompactCenter" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                        <TextBlock x:Name="FocusGlyph" Text="&#xE708;" FontFamily="{StaticResource Icons}" FontSize="12" Foreground="#8E8CFF"
+                                   VerticalAlignment="Center" Visibility="Collapsed" ToolTip="Concentración activada"/>
                         <StackPanel x:Name="TimerCompact" Orientation="Horizontal" Visibility="Collapsed" VerticalAlignment="Center">
                             <TextBlock x:Name="TimerCompactGlyph" Text="&#xE916;" FontFamily="{StaticResource Icons}" FontSize="12" Foreground="#FF9F0A" VerticalAlignment="Center"/>
                             <TextBlock x:Name="TimerCompactText" FontSize="12" FontWeight="SemiBold" Foreground="#FF9F0A" Margin="5,0,0,0"
@@ -702,7 +704,7 @@
                                 <Button Style="{StaticResource TabButton}" Content="45 min" Tag="45" Margin="4,0,0,0" Click="TimerPreset_Click"/>
                             </StackPanel>
                             <TextBlock x:Name="TimerFocusText" HorizontalAlignment="Center" FontSize="11" Foreground="#80FFFFFF" Margin="0,6,0,0"
-                                       Visibility="Collapsed" Text="Concentración: las notificaciones esperan a que termine"/>
+                                       Visibility="Collapsed"/>
                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,6,0,0">
                                 <Button Style="{StaticResource CtrlButton}" Width="44" Height="44" ToolTip="Reiniciar" Click="TimerReset_Click">
                                     <TextBlock Text="&#xE72C;" FontFamily="{StaticResource Icons}" FontSize="15" Foreground="White"/>
@@ -711,6 +713,10 @@
                                     <Viewbox Height="22">
                                         <Path x:Name="TimerPlayIcon" Fill="White" Stroke="White" StrokeThickness="1.2" StrokeLineJoin="Round"/>
                                     </Viewbox>
+                                </Button>
+                                <Button x:Name="FocusButton" Style="{StaticResource CtrlButton}" Width="44" Height="44" Margin="12,0,0,0"
+                                        ToolTip="Concentrarse: silenciar notificaciones" Click="Focus_Click">
+                                    <TextBlock x:Name="FocusButtonGlyph" Text="&#xE708;" FontFamily="{StaticResource Icons}" FontSize="15" Foreground="White"/>
                                 </Button>
                             </StackPanel>
                         </StackPanel>

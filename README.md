@@ -26,7 +26,7 @@ Una isla dinámica para Windows, con animaciones suaves estilo macOS.
 - **Aviso de volumen** al cambiarlo con el teclado.
 - **Auriculares Bluetooth**: al conectarlos muestra su nombre y la batería (si Windows la conoce).
 - **Atajo de teclado**: Ctrl + Alt + J abre y cierra la isla.
-- **Modo concentración**: con el timer en marcha las notificaciones esperan; al terminar te dice cuántas llegaron (se puede desactivar).
+- **Modo concentración**: botón de la luna en la pestaña Timer (o clic derecho > Concentración) para silenciar las notificaciones cuando quieras; también se activa solo con el timer. Al terminar te dice cuántas llegaron.
 - **Aleatorio y repetir** en Música (si la app lo permite, como Spotify).
 - **Aviso de Bloq Mayús** al activarlo o desactivarlo.
 - **Historial del portapapeles** en la Bandeja: lo último que copiaste (texto e imágenes), solo en memoria. Clic para volver a copiar o arrástralo donde lo quieras pegar.
