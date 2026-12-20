@@ -14,6 +14,32 @@ static class EqualizerApo
     const string OwnFile = "jadi.txt";
     const string IncludeLine = "Include: " + OwnFile;
     const string Marker = "# J.A.D.I: ecualizador de la isla (se quita al apagarlo)";
+    /// <summary>
+    /// Un Include solo se lee si el último "Device:" coincide con el dispositivo: sin esta línea,
+    /// un "Device:" tuyo de más arriba (p. ej. solo el micrófono) dejaría fuera el de J.A.D.I.
+    /// </summary>
+    const string ScopeLine = "Device: all";
+    static readonly string Block = Marker + "\n" + ScopeLine + "\n" + IncludeLine;
+
+    static bool HasBlock(string text) => text.Replace("\r", "").Contains(Block, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Quita nuestras líneas (también las de versiones anteriores, sin "Device: all").</summary>
+    static List<string> WithoutOurLines(string text)
+    {
+        var lines = text.Split('\n').Select(l => l.TrimEnd('\r')).ToList();
+        for (int i = lines.Count - 1; i >= 0; i--)
+        {
+            var t = lines[i].Trim();
+            if (t == Marker)
+            {
+                if (i + 1 < lines.Count && lines[i + 1].Trim().Equals(ScopeLine, StringComparison.OrdinalIgnoreCase)) lines.RemoveAt(i + 1);
+                lines.RemoveAt(i);
+            }
+            else if (t.Equals(IncludeLine, StringComparison.OrdinalIgnoreCase)) lines.RemoveAt(i);
+        }
+        while (lines.Count > 0 && lines[^1].Length == 0) lines.RemoveAt(lines.Count - 1);
+        return lines;
+    }
 
     public static string? ConfigDir
     {
@@ -106,15 +132,21 @@ static class EqualizerApo
         bool bom = bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF;
         var text = new UTF8Encoding(false).GetString(bytes, bom ? 3 : 0, bytes.Length - (bom ? 3 : 0));
         var nl = text.Contains("\r\n") ? "\r\n" : "\n";
-        bool has = text.Split('\n').Any(l => l.Trim().Equals(IncludeLine, StringComparison.OrdinalIgnoreCase));
-        if (has == present) return false;
+        bool any = text.Split('\n').Any(l => l.Trim().Equals(IncludeLine, StringComparison.OrdinalIgnoreCase));
+        if (present ? HasBlock(text) : !any) return false;
 
         var enc = new UTF8Encoding(bom);
         if (present)
         {
-            File.Copy(config, backup, true);
+            if (any)
+            {
+                // Formato antiguo (sin "Device: all"): se quita y se vuelve a añadir bien
+                var rest = WithoutOurLines(text);
+                text = rest.Count == 0 ? "" : string.Join(nl, rest) + nl;
+            }
+            else File.Copy(config, backup, true);
             var sep = text.Length == 0 || text.EndsWith("\n") ? "" : nl;
-            File.WriteAllText(config, text + sep + Marker + nl + IncludeLine + nl, enc);
+            File.WriteAllText(config, text + sep + Marker + nl + ScopeLine + nl + IncludeLine + nl, enc);
             return true;
         }
 
@@ -125,7 +157,8 @@ static class EqualizerApo
             if (bytes.Length > original.Length && bytes.AsSpan(0, original.Length).SequenceEqual(original))
             {
                 var added = Encoding.UTF8.GetString(bytes, original.Length, bytes.Length - original.Length);
-                if (added.Replace("\r", "").Trim() == Marker + "\n" + IncludeLine)
+                var a = added.Replace("\r", "").Trim();
+                if (a == Block || a == Marker + "\n" + IncludeLine)
                 {
                     File.WriteAllBytes(config, original);
                     return true;
@@ -133,9 +166,7 @@ static class EqualizerApo
             }
         }
         // Si cambiaste config.txt mientras tanto, solo se quitan nuestras dos líneas
-        var lines = text.Split('\n').Select(l => l.TrimEnd('\r')).ToList();
-        lines.RemoveAll(l => l.Trim().Equals(IncludeLine, StringComparison.OrdinalIgnoreCase) || l.Trim() == Marker);
-        while (lines.Count > 0 && lines[^1].Length == 0) lines.RemoveAt(lines.Count - 1);
+        var lines = WithoutOurLines(text);
         File.WriteAllText(config, string.Join(nl, lines) + nl, enc);
         return true;
     }
@@ -169,8 +200,7 @@ static class EqualizerApo
         try
         {
             var dir = ConfigDir;
-            return dir != null && File.ReadLines(Path.Combine(dir, "config.txt"))
-                .Any(l => l.Trim().Equals(IncludeLine, StringComparison.OrdinalIgnoreCase));
+            return dir != null && HasBlock(File.ReadAllText(Path.Combine(dir, "config.txt")));
         }
         catch { return true; }
     }
