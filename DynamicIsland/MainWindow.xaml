@@ -328,6 +328,38 @@
                     </Grid>
                 </Grid>
 
+                <!-- ===== Notificación ===== -->
+                <Grid x:Name="NotifyView" Width="400" Height="80" RenderTransformOrigin="0.5,0" Visibility="Hidden"
+                      Background="Transparent" Cursor="Hand" MouseLeftButtonUp="NotifyView_Click">
+                    <Grid.RenderTransform><ScaleTransform x:Name="NotifyScale"/></Grid.RenderTransform>
+                    <Grid Margin="16,14,20,14">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <Grid Width="48" Height="48" VerticalAlignment="Center">
+                            <Border x:Name="NotifyIconBg" CornerRadius="24" Background="#3A3A3C">
+                                <TextBlock x:Name="NotifyGlyph" Text="&#xEA8F;" FontFamily="{StaticResource Icons}" FontSize="20"
+                                           Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                            <Border x:Name="NotifyAvatar" CornerRadius="24"/>
+                            <Border x:Name="NotifyBadge" Width="20" Height="20" CornerRadius="7" HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                                    Margin="0,0,-4,-3" BorderBrush="Black" BorderThickness="2" Visibility="Collapsed">
+                                <TextBlock x:Name="NotifyBadgeGlyph" FontFamily="{StaticResource Icons}" FontSize="9" Foreground="White"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                        </Grid>
+                        <StackPanel Grid.Column="1" Margin="14,0,0,0" VerticalAlignment="Center">
+                            <Grid>
+                                <TextBlock x:Name="NotifyApp" FontSize="11" Foreground="#80FFFFFF" Margin="0,0,40,0" TextTrimming="CharacterEllipsis"/>
+                                <TextBlock Text="ahora" HorizontalAlignment="Right" FontSize="11" Foreground="#59FFFFFF"/>
+                            </Grid>
+                            <TextBlock x:Name="NotifyTitle" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Margin="0,1,0,0"/>
+                            <TextBlock x:Name="NotifyBody" FontSize="13" Foreground="#B3FFFFFF" TextTrimming="CharacterEllipsis"/>
+                        </StackPanel>
+                    </Grid>
+                </Grid>
+
                 <!-- ===== Vista expandida ===== -->
                 <Grid x:Name="ExpandedView" Width="460" Height="206" RenderTransformOrigin="0.5,0" Visibility="Hidden">
                     <Grid.RenderTransform><ScaleTransform x:Name="ExpandedScale"/></Grid.RenderTransform>
@@ -488,6 +520,11 @@
                                 <TextBlock Text="Ocultar en pantalla completa" FontSize="13" VerticalAlignment="Center"/>
                                 <ToggleButton x:Name="FullscreenToggle" Style="{StaticResource ToggleSwitch}" HorizontalAlignment="Right"
                                               VerticalAlignment="Center" Click="FullscreenToggle_Click"/>
+                            </Grid>
+                            <Grid Height="38">
+                                <TextBlock Text="Mostrar notificaciones" FontSize="13" VerticalAlignment="Center"/>
+                                <ToggleButton x:Name="NotificationsToggle" Style="{StaticResource ToggleSwitch}" HorizontalAlignment="Right"
+                                              VerticalAlignment="Center" Click="NotificationsToggle_Click"/>
                             </Grid>
                             <Grid Height="38">
                                 <TextBlock Text="Dynamic Island para Windows" FontSize="11" Foreground="#59FFFFFF" VerticalAlignment="Center"/>

@@ -31,9 +31,13 @@ public partial class MainWindow : Window
     readonly Spring _e = new(0, 260, 32, 0.002);
     readonly Spring _y = new(8, 220, 30);   // borde superior visible
     readonly Spring _x = new(0, 220, 30);   // parte oculta (Notch)
+    readonly Spring _n = new(0, 260, 32, 0.002); // notificación visible
 
     readonly MediaService _media;
     readonly AudioService _audio = new();
+    readonly NotificationService _notify;
+    readonly Queue<IslandNotification> _notifQueue = new();
+    DateTime _notifUntil;
     readonly DispatcherTimer _tick;
     readonly DispatcherTimer _hoverTimer;
     readonly Border[] _bars;
@@ -72,7 +76,7 @@ public partial class MainWindow : Window
     {
         Settings.Load();
         InitializeComponent();
-        Resources["AccentBrush"] = _accentBrush;
+        Resources["AccentBrush"] = new SolidColorBrush(Colors.White);
 
         _bars = new[] { Bar0, Bar1, Bar2, Bar3 };
         foreach (var b in _bars) b.Background = _accentBrush;
@@ -88,6 +92,9 @@ public partial class MainWindow : Window
         _media.StateChanged += OnMediaState;
         _media.TrackChanged += OnTrackChanged;
         _media.ArtChanged += OnArtChanged;
+
+        _notify = new NotificationService(Dispatcher);
+        _notify.Received += OnNotification;
 
         _tick = new DispatcherTimer(DispatcherPriority.Normal) { Interval = TimeSpan.FromMilliseconds(66) };
         _tick.Tick += OnTick;
@@ -114,10 +121,11 @@ public partial class MainWindow : Window
             ApplyMode();
             UpdateTargets();
             _tick.Start();
+            _notify.Start();
             try { await _media.StartAsync(); }
             catch (Exception ex) { Log.Write(ex); }
         };
-        Closed += (_, _) => _audio.Dispose();
+        Closed += (_, _) => { _audio.Dispose(); _notify.Dispose(); };
         SystemEvents.DisplaySettingsChanged += (_, _) => Dispatcher.InvokeAsync(PositionWindow);
     }
 
@@ -209,7 +217,7 @@ public partial class MainWindow : Window
     (double w, double h) ExpandedSize() => _tab switch
     {
         Tab.Mixer => (ExpandedW, 238),
-        Tab.Settings => (ExpandedW, 266),
+        Tab.Settings => (ExpandedW, 304),
         _ => _mode switch
         {
             Mode.Media => (ExpandedW, 190),
@@ -221,8 +229,9 @@ public partial class MainWindow : Window
     void UpdateTargets()
     {
         var now = DateTime.Now;
-        bool expanded = _hover || now < _peekUntil;
-        bool hud = !expanded && now < _hudUntil;
+        bool notif = now < _notifUntil;
+        bool expanded = !notif && (_hover || now < _peekUntil);
+        bool hud = !expanded && !notif && now < _hudUntil;
         bool notch = IsNotch;
 
         (double w, double h) compact = hud
@@ -245,6 +254,11 @@ public partial class MainWindow : Window
             r = notch ? 26 : 32;
             ExpandedView.Height = h;
         }
+        else if (notif)
+        {
+            (w, h) = (notch ? 420 : 400, 80);
+            r = notch ? 24 : 32;
+        }
         else
         {
             (w, h) = compact;
@@ -255,6 +269,7 @@ public partial class MainWindow : Window
         _h.Target = h;
         _r.Target = r;
         _e.Target = expanded ? 1 : 0;
+        _n.Target = notif ? 1 : 0;
         _y.Target = notch ? 0 : 8;
         _x.Target = notch ? NotchHidden : 0;
 
@@ -325,6 +340,8 @@ public partial class MainWindow : Window
         var target = _media.Art != null ? _media.Accent : Colors.White;
         _accentBrush.BeginAnimation(SolidColorBrush.ColorProperty,
             new ColorAnimation(target, TimeSpan.FromMilliseconds(500)) { EasingFunction = new CubicEase() });
+        // Los sliders usan el recurso (WPF lo congela), así que se reemplaza en vez de animarlo
+        Resources["AccentBrush"] = new SolidColorBrush(target);
         EnsureRendering();
     }
 
@@ -696,6 +713,7 @@ public partial class MainWindow : Window
             GlowText.Text = Settings.Glow == 0 ? "No" : $"{Settings.Glow}%";
             AutoStartToggle.IsChecked = AutoStart.IsEnabled;
             FullscreenToggle.IsChecked = Settings.HideFullscreen;
+            NotificationsToggle.IsChecked = Settings.Notifications;
         }
         finally { _uiUpdating = false; }
     }
@@ -733,6 +751,110 @@ public partial class MainWindow : Window
         Settings.Save();
     }
 
+    void NotificationsToggle_Click(object sender, RoutedEventArgs e)
+    {
+        Settings.Notifications = NotificationsToggle.IsChecked == true;
+        Settings.Save();
+    }
+
+    // ======================= Notificaciones =======================
+
+    void OnNotification(IslandNotification n)
+    {
+        if (!Settings.Notifications || _fsHidden) return;
+        if (DateTime.Now < _notifUntil)
+        {
+            if (_notifQueue.Count < 3) _notifQueue.Enqueue(n);
+            return;
+        }
+        ShowNotification(n);
+    }
+
+    void ShowNotification(IslandNotification n)
+    {
+        var (name, color, glyph) = NotifyAppInfo(n.AppId, n.Attribution);
+        var appBrush = new SolidColorBrush(color);
+        NotifyApp.Text = name;
+        NotifyTitle.Text = n.Title;
+        NotifyBody.Text = n.Body;
+        NotifyBody.Visibility = n.Body.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        NotifyIconBg.Background = appBrush;
+        NotifyGlyph.Text = glyph;
+        NotifyBadgeGlyph.Text = glyph;
+        NotifyBadge.Background = appBrush;
+        if (n.Image != null)
+        {
+            NotifyAvatar.Background = new ImageBrush(n.Image) { Stretch = Stretch.UniformToFill };
+            NotifyBadge.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            NotifyAvatar.Background = null;
+            NotifyBadge.Visibility = Visibility.Collapsed;
+        }
+
+        _notifUntil = DateTime.Now.AddSeconds(5);
+        _peekUntil = default;
+        UpdateTargets();
+    }
+
+    void CheckNotification(DateTime now)
+    {
+        if (_notifUntil == default) return;
+        // Mientras el ratón está encima, no desaparece
+        if (_hoverWanted && now < _notifUntil) _notifUntil = Max(_notifUntil, now.AddSeconds(1.5));
+        if (now < _notifUntil) return;
+        _notifUntil = default;
+        if (_notifQueue.Count > 0) ShowNotification(_notifQueue.Dequeue());
+        else UpdateTargets();
+    }
+
+    static DateTime Max(DateTime a, DateTime b) => a > b ? a : b;
+
+    void NotifyView_Click(object sender, MouseButtonEventArgs e)
+    {
+        // Clic = descartar
+        _notifUntil = DateTime.Now;
+        CheckNotification(DateTime.Now);
+    }
+
+    static (string name, Color color, string glyph) NotifyAppInfo(string appId, string? attribution)
+    {
+        var id = appId.ToLowerInvariant();
+        var site = (attribution ?? "").ToLowerInvariant();
+        string chat = "\uE8BD", web = "\uE774", bell = "\uEA8F";
+
+        if (id.Contains("whatsapp") || site.Contains("whatsapp")) return ("WhatsApp", ColorUtil.Hex("#25D366"), chat);
+        if (id.Contains("instagram") || site.Contains("instagram")) return ("Instagram", ColorUtil.Hex("#E1306C"), "\uE722");
+        if (id.Contains("discord") || site.Contains("discord")) return ("Discord", ColorUtil.Hex("#5865F2"), chat);
+        if (id.Contains("telegram") || site.Contains("telegram")) return ("Telegram", ColorUtil.Hex("#2AABEE"), chat);
+        if (id.Contains("messenger") || site.Contains("messenger") || site.Contains("facebook")) return ("Messenger", ColorUtil.Hex("#0084FF"), chat);
+        if (id.Contains("teams") || site.Contains("teams")) return ("Teams", ColorUtil.Hex("#5B5FC7"), chat);
+        if (id.Contains("outlook") || id.Contains("mail") || site.Contains("mail")) return ("Correo", ColorUtil.Hex("#0F6CBD"), "\uE715");
+        if (id.Contains("spotify")) return ("Spotify", ColorUtil.Hex("#1DB954"), "\uE8D6");
+        if (id.Contains("steam")) return ("Steam", ColorUtil.Hex("#1B2838"), bell);
+
+        string? browser = id.Contains("brave") ? "Brave" : id.Contains("chrome") ? "Chrome"
+            : id.Contains("msedge") || id.Contains("microsoftedge") ? "Edge" : id.Contains("firefox") ? "Firefox"
+            : id.Contains("opera") ? "Opera" : null;
+        if (browser != null)
+            return (attribution != null ? $"{attribution} · {browser}" : browser, ColorUtil.Hex("#3A3A3C"), web);
+
+        // Nombre legible a partir del id: "5319275A.WhatsAppDesktop_xxx!App" -> "WhatsAppDesktop"
+        var name = appId;
+        // Ids que son rutas: "{GUID}\\...\\powershell.exe" -> "powershell"
+        if (name.Contains('\\') || name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+            return (System.IO.Path.GetFileNameWithoutExtension(name), ColorUtil.Hex("#3A3A3C"), bell);
+        int bang = name.IndexOf('!');
+        if (bang > 0) name = name[..bang];
+        int us = name.IndexOf('_');
+        if (us > 0) name = name[..us];
+        int dot = name.LastIndexOf('.');
+        if (dot >= 0 && dot < name.Length - 1) name = name[(dot + 1)..];
+        if (name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) name = name[..^4];
+        return (name, ColorUtil.Hex("#3A3A3C"), bell);
+    }
+
     // ======================= Pantalla completa =======================
 
     void CheckFullscreen()
@@ -745,7 +867,8 @@ public partial class MainWindow : Window
         if (fs)
         {
             _hover = _hoverWanted = false;
-            _peekUntil = _hudUntil = default;
+            _peekUntil = _hudUntil = _notifUntil = default;
+            _notifQueue.Clear();
             UpdateTargets();
             var fade = new DoubleAnimation(0, TimeSpan.FromMilliseconds(180));
             fade.Completed += (_, _) => { if (_fsHidden) Visibility = Visibility.Hidden; };
@@ -814,6 +937,7 @@ public partial class MainWindow : Window
             UpdateTargets();
         }
 
+        CheckNotification(now);
         CheckVolume(now);
         if (_hudUntil != default && now >= _hudUntil)
         {
@@ -872,7 +996,7 @@ public partial class MainWindow : Window
         Math.Abs(_glowOpacity - GlowTargetOpacity) < 0.005 &&
         Math.Abs(_glowR - GlowTargetColor.R) + Math.Abs(_glowG - GlowTargetColor.G) + Math.Abs(_glowB - GlowTargetColor.B) < 1.5;
 
-    bool SpringsSettled => _w.Settled && _h.Settled && _r.Settled && _e.Settled && _y.Settled && _x.Settled;
+    bool SpringsSettled => _w.Settled && _h.Settled && _r.Settled && _e.Settled && _y.Settled && _x.Settled && _n.Settled;
     bool NeedFrames => !SpringsSettled || BarsActive || !GlowSettled;
 
     void EnsureRendering()
@@ -900,7 +1024,7 @@ public partial class MainWindow : Window
         }
         _skipDt = 0;
 
-        _w.Step(dt); _h.Step(dt); _r.Step(dt); _e.Step(dt); _y.Step(dt); _x.Step(dt);
+        _w.Step(dt); _h.Step(dt); _r.Step(dt); _e.Step(dt); _y.Step(dt); _x.Step(dt); _n.Step(dt);
         ApplyLayout();
         UpdateBars(dt);
         UpdateGlow(dt);
@@ -936,7 +1060,8 @@ public partial class MainWindow : Window
         _clip.RadiusY = r;
 
         // Compacta: se desvanece rápido y sus elementos se separan hacia los lados al crecer
-        double co = Math.Clamp(1 - e * 2.6, 0, 1);
+        double nv = Math.Clamp(_n.Value, 0, 1);
+        double co = Math.Clamp(1 - Math.Max(e, nv) * 2.6, 0, 1);
         Canvas.SetTop(CompactView, x);
         CompactView.Width = w;
         CompactView.Height = Math.Min(h, _compactH);
@@ -950,6 +1075,14 @@ public partial class MainWindow : Window
         ExpandedView.Opacity = eo;
         ExpandedScale.ScaleX = ExpandedScale.ScaleY = 0.9 + 0.1 * e;
         ExpandedView.Visibility = eo < 0.01 ? Visibility.Hidden : Visibility.Visible;
+
+        // Notificación
+        double no = Math.Clamp((nv - 0.3) / 0.7, 0, 1);
+        Canvas.SetLeft(NotifyView, (w - NotifyView.Width) / 2);
+        Canvas.SetTop(NotifyView, x);
+        NotifyView.Opacity = no;
+        NotifyScale.ScaleX = NotifyScale.ScaleY = 0.9 + 0.1 * nv;
+        NotifyView.Visibility = no < 0.01 ? Visibility.Hidden : Visibility.Visible;
     }
 
     void UpdateBars(double dt)
