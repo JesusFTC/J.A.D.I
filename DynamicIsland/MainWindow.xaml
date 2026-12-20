@@ -282,7 +282,8 @@
 
     <Canvas>
         <Grid x:Name="Island" Background="Transparent"
-              MouseEnter="Island_MouseEnter" MouseLeave="Island_MouseLeave">
+              MouseEnter="Island_MouseEnter" MouseLeave="Island_MouseLeave"
+              AllowDrop="True" DragEnter="Island_DragEnter" DragOver="Island_DragOver" DragLeave="Island_DragLeave" Drop="Island_Drop">
 
             <Border x:Name="IslandBg" Background="#FF000000">
                 <Border.Effect>
@@ -310,6 +311,19 @@
                             <Border x:Name="Bar3" Width="3" Height="3" CornerRadius="1.5" Margin="1.5,0" VerticalAlignment="Center"/>
                         </StackPanel>
                     </Grid>
+
+                    <!-- Centro: cuenta atrás del timer y avisos de micrófono/cámara -->
+                    <StackPanel x:Name="CompactCenter" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                        <StackPanel x:Name="TimerCompact" Orientation="Horizontal" Visibility="Collapsed" VerticalAlignment="Center">
+                            <TextBlock Text="&#xE916;" FontFamily="{StaticResource Icons}" FontSize="12" Foreground="#FF9F0A" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="TimerCompactText" FontSize="12" FontWeight="SemiBold" Foreground="#FF9F0A" Margin="5,0,0,0"
+                                       VerticalAlignment="Center" Typography.NumeralAlignment="Tabular"/>
+                        </StackPanel>
+                        <Ellipse x:Name="MicDot" Width="7" Height="7" Fill="#FF9F0A" Margin="8,0,0,0" VerticalAlignment="Center"
+                                 Visibility="Collapsed" ToolTip="Micrófono en uso"/>
+                        <Ellipse x:Name="CamDot" Width="7" Height="7" Fill="#30D158" Margin="6,0,0,0" VerticalAlignment="Center"
+                                 Visibility="Collapsed" ToolTip="Cámara en uso"/>
+                    </StackPanel>
 
                     <!-- Batería (portátiles) -->
                     <StackPanel x:Name="CompactBattery" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center"
@@ -396,10 +410,26 @@
                                     <TextBlock Text="Mezclador" VerticalAlignment="Center"/>
                                 </StackPanel>
                             </Button>
+                            <Button x:Name="TabTimerButton" Style="{StaticResource TabButton}" Margin="4,0,0,0" Click="TabTimer_Click">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="&#xE916;" FontFamily="{StaticResource Icons}" FontSize="12" VerticalAlignment="Center" Margin="0,1,7,0"/>
+                                    <TextBlock Text="Timer" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </Button>
+                            <Button x:Name="TabShelfButton" Style="{StaticResource TabButton}" Margin="4,0,0,0" Click="TabShelf_Click">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="&#xE7B8;" FontFamily="{StaticResource Icons}" FontSize="12" VerticalAlignment="Center" Margin="0,1,7,0"/>
+                                    <TextBlock Text="Bandeja" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </Button>
                         </StackPanel>
                         <Button x:Name="TabSettingsButton" Style="{StaticResource TabButton}" Padding="0" Width="28"
                                 HorizontalAlignment="Right" Click="TabSettings_Click">
-                            <TextBlock Text="&#xE713;" FontFamily="{StaticResource Icons}" FontSize="14"/>
+                            <Grid>
+                                <TextBlock Text="&#xE713;" FontFamily="{StaticResource Icons}" FontSize="14"/>
+                                <Ellipse x:Name="UpdateDot" Width="7" Height="7" Fill="#0A84FF" HorizontalAlignment="Right" VerticalAlignment="Top"
+                                         Margin="0,-3,-4,0" Visibility="Collapsed"/>
+                            </Grid>
                         </Button>
                     </Grid>
 
@@ -513,8 +543,22 @@
                                         </Button>
                                     </Border>
                                     <Border CornerRadius="14" Background="#1FFFFFFF" Margin="8,0,0,0">
+                                        <Button Style="{StaticResource CtrlButton}" Width="34" Height="28" ToolTip="Timer" Click="TabTimer_Click">
+                                            <TextBlock Text="&#xE916;" FontFamily="{StaticResource Icons}" FontSize="13" Foreground="White"/>
+                                        </Button>
+                                    </Border>
+                                    <Border CornerRadius="14" Background="#1FFFFFFF" Margin="8,0,0,0">
+                                        <Button Style="{StaticResource CtrlButton}" Width="34" Height="28" ToolTip="Bandeja" Click="TabShelf_Click">
+                                            <TextBlock Text="&#xE7B8;" FontFamily="{StaticResource Icons}" FontSize="13" Foreground="White"/>
+                                        </Button>
+                                    </Border>
+                                    <Border CornerRadius="14" Background="#1FFFFFFF" Margin="8,0,0,0">
                                         <Button Style="{StaticResource CtrlButton}" Width="34" Height="28" ToolTip="Ajustes" Click="MinSettings_Click">
-                                            <TextBlock Text="&#xE713;" FontFamily="{StaticResource Icons}" FontSize="13" Foreground="White"/>
+                                            <Grid>
+                                                <TextBlock Text="&#xE713;" FontFamily="{StaticResource Icons}" FontSize="13" Foreground="White"/>
+                                                <Ellipse x:Name="UpdateDot2" Width="7" Height="7" Fill="#0A84FF" HorizontalAlignment="Right" VerticalAlignment="Top"
+                                                         Margin="0,-3,-5,0" Visibility="Collapsed"/>
+                                            </Grid>
                                         </Button>
                                     </Border>
                                 </StackPanel>
@@ -605,6 +649,64 @@
                                           Focusable="False" PreviewMouseWheel="MixerScroll_Wheel">
                                 <StackPanel x:Name="MixerList" Orientation="Horizontal"/>
                             </ScrollViewer>
+                        </Grid>
+
+                        <!-- ===== Página: Timer ===== -->
+                        <StackPanel x:Name="TimerPage" Margin="20,8,20,12" Visibility="Collapsed">
+                            <Grid Width="320">
+                                <Button Style="{StaticResource CtrlButton}" Width="38" Height="38" HorizontalAlignment="Left"
+                                        ToolTip="-1 min" Click="TimerMinus_Click">
+                                    <TextBlock Text="&#xE738;" FontFamily="{StaticResource Icons}" FontSize="14" Foreground="White"/>
+                                </Button>
+                                <TextBlock x:Name="TimerText" Text="25:00" FontSize="46" FontWeight="SemiBold" HorizontalAlignment="Center"
+                                           Typography.NumeralAlignment="Tabular"/>
+                                <Button Style="{StaticResource CtrlButton}" Width="38" Height="38" HorizontalAlignment="Right"
+                                        ToolTip="+1 min" Click="TimerPlus_Click">
+                                    <TextBlock Text="&#xE710;" FontFamily="{StaticResource Icons}" FontSize="14" Foreground="White"/>
+                                </Button>
+                            </Grid>
+                            <StackPanel x:Name="TimerPresets" Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,4,0,0">
+                                <Button Style="{StaticResource TabButton}" Content="5 min" Tag="5" Click="TimerPreset_Click"/>
+                                <Button Style="{StaticResource TabButton}" Content="10 min" Tag="10" Margin="4,0,0,0" Click="TimerPreset_Click"/>
+                                <Button Style="{StaticResource TabButton}" Content="Pomodoro 25" Tag="25" Margin="4,0,0,0" Click="TimerPreset_Click"/>
+                                <Button Style="{StaticResource TabButton}" Content="45 min" Tag="45" Margin="4,0,0,0" Click="TimerPreset_Click"/>
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,8,0,0">
+                                <Button Style="{StaticResource CtrlButton}" Width="44" Height="44" ToolTip="Reiniciar" Click="TimerReset_Click">
+                                    <TextBlock Text="&#xE72C;" FontFamily="{StaticResource Icons}" FontSize="15" Foreground="White"/>
+                                </Button>
+                                <Button Style="{StaticResource CtrlButton}" Width="60" Height="48" Margin="12,0,0,0" Click="TimerStart_Click">
+                                    <Viewbox Height="22">
+                                        <Path x:Name="TimerPlayIcon" Fill="White" Stroke="White" StrokeThickness="1.2" StrokeLineJoin="Round"/>
+                                    </Viewbox>
+                                </Button>
+                            </StackPanel>
+                        </StackPanel>
+
+                        <!-- ===== Página: Bandeja de archivos ===== -->
+                        <Grid x:Name="ShelfPage" Margin="14,4,14,12" Visibility="Collapsed">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="*"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+                            <Border CornerRadius="16" BorderBrush="#26FFFFFF" BorderThickness="1.5">
+                                <Grid>
+                                    <StackPanel x:Name="ShelfEmpty" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                        <TextBlock Text="&#xE896;" FontFamily="{StaticResource Icons}" FontSize="22" Foreground="#59FFFFFF" HorizontalAlignment="Center"/>
+                                        <TextBlock Text="Arrastra archivos aquí para guardarlos" FontSize="12" Foreground="#80FFFFFF" Margin="0,6,0,0"/>
+                                    </StackPanel>
+                                    <ScrollViewer x:Name="ShelfScroll" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled"
+                                                  Focusable="False" PreviewMouseWheel="ShelfScroll_Wheel">
+                                        <StackPanel x:Name="ShelfList" Orientation="Horizontal" Margin="6,8"/>
+                                    </ScrollViewer>
+                                </Grid>
+                            </Border>
+                            <Grid Grid.Row="1" Margin="4,6,0,0">
+                                <TextBlock x:Name="ShelfHint" FontSize="11" Foreground="#66FFFFFF" VerticalAlignment="Center"
+                                           Text="Arrástralos fuera para usarlos · doble clic para abrir"/>
+                                <Button Style="{StaticResource TabButton}" Content="Vaciar" Background="#1AFFFFFF" HorizontalAlignment="Right"
+                                        Height="24" FontSize="12" Click="ShelfClear_Click"/>
+                            </Grid>
                         </Grid>
 
                         <!-- ===== Página: Ajustes ===== -->

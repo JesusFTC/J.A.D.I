@@ -20,6 +20,8 @@
     <PackageReference Include="NAudio.Wasapi" Version="2.2.1" />
     <!-- Lectura de la base de datos de notificaciones de Windows -->
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.16" />
+    <!-- Brillo de la pantalla del portátil (WMI) -->
+    <PackageReference Include="System.Management" Version="10.0.16" />
   </ItemGroup>
 
 </Project>

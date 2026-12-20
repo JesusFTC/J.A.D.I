@@ -29,6 +29,13 @@ static class AppIcons
         return icon;
     }
 
+    /// <summary>Icono (o miniatura) de un archivo o carpeta.</summary>
+    public static ImageSource? ForFile(string path)
+    {
+        try { return FromShell(path); }
+        catch { return null; }
+    }
+
     // ---------- Desde el proceso ----------
 
     static ImageSource? FromProcess(string appId)

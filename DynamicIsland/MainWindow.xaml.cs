@@ -1,3 +1,4 @@
+using System.IO;
 using System.Net.Http;
 ﻿using System.Globalization;
 using System.Runtime.InteropServices;
@@ -18,7 +19,7 @@ namespace DynamicIsland;
 public partial class MainWindow : Window
 {
     enum Mode { Idle, Media, Audio }
-    enum Tab { Now, Mixer, Settings }
+    enum Tab { Now, Mixer, Settings, Timer, Shelf }
 
     const double WinW = 720;
     const double CalendarW = 185; // columna del calendario en la página Música
@@ -72,6 +73,22 @@ public partial class MainWindow : Window
     bool _fsHidden;
     int _fsCounter;
     DateTime _batteryAt;
+    // Aviso compacto (HUD): volumen, brillo o carga
+    enum HudKind { Volume, Brightness, Charge }
+    HudKind _hudKind = HudKind.Volume;
+    double _hudValue;
+    // Micrófono / cámara
+    bool _micOn, _camOn;
+    DateTime _privacyAt;
+    // Brillo
+    readonly Brightness _brightness = new();
+    MixerRow? _brightRow;
+    DateTime _suppressBrightHudUntil;
+    // Timer
+    TimeSpan _timerSet = TimeSpan.FromMinutes(25), _timerLeft = TimeSpan.FromMinutes(25);
+    DateTime? _timerEnd;
+    // Bandeja
+    bool _draggingOut;
     bool _batteryShown;
     double _glowR, _glowG, _glowB, _glowOpacity = 0.4;
 
@@ -104,6 +121,11 @@ public partial class MainWindow : Window
         _media.ArtChanged += OnArtChanged;
 
         _notify = new NotificationService(Dispatcher);
+        _brightness.Changed += v => Dispatcher.InvokeAsync(() => OnBrightnessChanged(v));
+        SystemEvents.PowerModeChanged += (_, e) =>
+        {
+            if (e.Mode == PowerModes.StatusChange) Dispatcher.InvokeAsync(() => UpdateBattery(DateTime.Now));
+        };
         _notify.Received += OnNotification;
 
         _tick = new DispatcherTimer(DispatcherPriority.Normal) { Interval = TimeSpan.FromMilliseconds(66) };
@@ -132,10 +154,14 @@ public partial class MainWindow : Window
             UpdateTargets();
             _tick.Start();
             _notify.Start();
+            TimerPlayIcon.Data = PlayGeo;
+            UpdateTimerUi();
+            RefreshShelf();
+            _ = AutoCheckUpdatesAsync();
             try { await _media.StartAsync(); }
             catch (Exception ex) { Log.Write(ex); }
         };
-        Closed += (_, _) => { _audio.Dispose(); _notify.Dispose(); };
+        Closed += (_, _) => { _audio.Dispose(); _notify.Dispose(); _brightness.Dispose(); };
         SystemEvents.DisplaySettingsChanged += (_, _) => Dispatcher.InvokeAsync(PositionWindow);
     }
 
@@ -256,6 +282,8 @@ public partial class MainWindow : Window
     (double w, double h) ExpandedSize() => MinimalNow ? (420 + CalendarW, 180) : _tab switch
     {
         Tab.Mixer => (ExpandedW, 238),
+        Tab.Timer => (ExpandedW, 214),
+        Tab.Shelf => (ExpandedW, 196),
         Tab.Settings => (ExpandedW, 346),
         _ => _mode switch
         {
@@ -277,8 +305,8 @@ public partial class MainWindow : Window
             ? (notch ? 300 : 280, notch ? 34 : 36)
             : (_mode, notch) switch
             {
-                (Mode.Idle, false) => (Battery.Has ? 150 : 130, 32),
-                (Mode.Idle, true) => (Battery.Has ? 210 : 190, 32),
+                (Mode.Idle, false) => (IdleExtra(130), 32),
+                (Mode.Idle, true) => (IdleExtra(190), 32),
                 (Mode.Audio, false) => (210, 36),
                 (Mode.Audio, true) => (240, 34),
                 (_, false) => (250, 36),
@@ -320,13 +348,33 @@ public partial class MainWindow : Window
         _batteryShown = !hud && Battery.Has;
         CompactBattery.Visibility = _batteryShown ? Visibility.Visible : Visibility.Collapsed;
         // Batería a la derecha (en lugar del ecualizador con música); en reposo, la hora pasa a la izquierda
-        bool idleBattery = _batteryShown && _mode == Mode.Idle;
+        bool center = !hud && CenterItems > 0;
+        CompactCenter.Visibility = center ? Visibility.Visible : Visibility.Collapsed;
+        bool idleBattery = _mode == Mode.Idle && (_batteryShown || center);
         CompactClock.HorizontalAlignment = idleBattery ? HorizontalAlignment.Left : HorizontalAlignment.Center;
         CompactClock.Margin = new Thickness(idleBattery ? 16 : 0, 0, 0, 0);
         CompactBattery.HorizontalAlignment = HorizontalAlignment.Right;
         CompactBattery.Margin = new Thickness(0, 0, 14, 0);
         CompactBars.Visibility = _batteryShown ? Visibility.Collapsed : Visibility.Visible;
         EnsureRendering();
+    }
+
+    bool TimerActive => _timerEnd != null || _timerLeft != _timerSet;
+
+    /// <summary>Elementos en el centro de la píldora: cuenta atrás, micro, cámara.</summary>
+    int CenterItems => (TimerActive ? 1 : 0) + (_micOn ? 1 : 0) + (_camOn ? 1 : 0);
+
+    /// <summary>Ancho de la píldora en reposo según lo que muestre (hora, batería, timer, puntos).</summary>
+    double IdleExtra(double baseW)
+    {
+        double w = baseW;
+        bool center = CenterItems > 0;
+        if (Battery.Has || center) w += 20;
+        if (Battery.Has) w += 20;
+        if (TimerActive) w += 62;
+        if (_micOn) w += 14;
+        if (_camOn) w += 14;
+        return w;
     }
 
     // ======================= Pestañas =======================
@@ -338,10 +386,16 @@ public partial class MainWindow : Window
         NowPage.Visibility = tab == Tab.Now ? Visibility.Visible : Visibility.Collapsed;
         MixerPage.Visibility = tab == Tab.Mixer ? Visibility.Visible : Visibility.Collapsed;
         SettingsPage.Visibility = tab == Tab.Settings ? Visibility.Visible : Visibility.Collapsed;
+        TimerPage.Visibility = tab == Tab.Timer ? Visibility.Visible : Visibility.Collapsed;
+        ShelfPage.Visibility = tab == Tab.Shelf ? Visibility.Visible : Visibility.Collapsed;
 
         StyleTab(TabNowButton, tab == Tab.Now);
         StyleTab(TabMixerButton, tab == Tab.Mixer);
         StyleTab(TabSettingsButton, tab == Tab.Settings);
+        StyleTab(TabTimerButton, tab == Tab.Timer);
+        StyleTab(TabShelfButton, tab == Tab.Shelf);
+        if (tab == Tab.Shelf) RefreshShelf();
+        if (tab == Tab.Timer) UpdateTimerUi();
 
         if (tab == Tab.Mixer) RefreshMixer();
         if (tab == Tab.Settings) RefreshSettingsUi();
@@ -350,7 +404,7 @@ public partial class MainWindow : Window
 
         if (changed && animate)
         {
-            FrameworkElement page = tab switch { Tab.Mixer => MixerPage, Tab.Settings => SettingsPage, _ => NowPage };
+            FrameworkElement page = tab switch { Tab.Mixer => MixerPage, Tab.Settings => SettingsPage, Tab.Timer => TimerPage, Tab.Shelf => ShelfPage, _ => NowPage };
             page.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(260)) { EasingFunction = new CubicEase() });
         }
         if (changed) UpdateTargets();
@@ -364,6 +418,8 @@ public partial class MainWindow : Window
 
     void TabNow_Click(object sender, RoutedEventArgs e) => SetTab(Tab.Now);
     void TabMixer_Click(object sender, RoutedEventArgs e) => SetTab(Tab.Mixer);
+    void TabTimer_Click(object sender, RoutedEventArgs e) => SetTab(Tab.Timer);
+    void TabShelf_Click(object sender, RoutedEventArgs e) => SetTab(Tab.Shelf);
     void TabSettings_Click(object sender, RoutedEventArgs e) => SetTab(_tab == Tab.Settings ? Tab.Now : Tab.Settings);
 
     // ======================= Medios =======================
@@ -504,15 +560,18 @@ public partial class MainWindow : Window
         // Aviso de volumen al cambiarlo con el teclado o desde Windows
         if (changed && now > _suppressHudUntil && _e.Target == 0 && !_fsHidden)
         {
+            _hudKind = HudKind.Volume;
             _hudUntil = now.AddSeconds(1.8);
             UpdateTargets();
         }
-        if (_hudActive)
+        if (_hudActive && _hudKind == HudKind.Volume)
         {
             HudGlyph.Text = VolGlyph(v, m);
+            HudGlyph.Foreground = HudFill.Background = Brushes.White;
             HudFill.Width = (m ? 0 : v) * HudTrack.ActualWidth;
             HudText.Text = m ? "" : $"{Math.Round(v * 100)}";
         }
+        else if (_hudActive) RefreshHud();
     }
 
     void SetMasterFromUi(double value)
@@ -562,7 +621,7 @@ public partial class MainWindow : Window
         public List<AudioSessionControl> Sessions = new();
     }
 
-    MixerRow CreateRow(string name, ImageSource? icon, string glyph, bool master)
+    MixerRow CreateRow(string name, ImageSource? icon, string glyph, bool master, Action<double>? custom = null)
     {
         // Columna vertical por app, como el mezclador clásico de Windows
         var icons = (FontFamily)FindResource("Icons");
@@ -625,7 +684,19 @@ public partial class MainWindow : Window
 
         var row = new MixerRow { Root = root, Slider = slider, Peak = peak, Name = nameTb, Percent = percent, MuteGlyph = muteGlyph };
 
-        if (master)
+        if (custom != null)
+        {
+            mute.Visibility = Visibility.Hidden;
+            peak.Visibility = Visibility.Collapsed;
+            slider.ValueChanged += (_, e) =>
+            {
+                if (_uiUpdating) return;
+                row.Percent.Text = $"{Math.Round(e.NewValue * 100)}";
+                custom(e.NewValue);
+            };
+            slider.PreviewMouseWheel += Slider_Wheel;
+        }
+        else if (master)
         {
             slider.ValueChanged += MasterSlider_ValueChanged;
             slider.PreviewMouseWheel += Slider_Wheel;
@@ -662,7 +733,21 @@ public partial class MainWindow : Window
         if (_masterRow == null)
         {
             _masterRow = CreateRow(_audio.DeviceName, null, "\uE767", true);
-            MasterHost.Child = _masterRow.Root;
+            if (_brightness.Supported)
+            {
+                // Brillo de la pantalla junto al volumen general (solo portátiles)
+                _brightRow = CreateRow("Brillo", null, "\uE706", false, v =>
+                {
+                    _suppressBrightHudUntil = DateTime.Now.AddSeconds(1.5);
+                    _brightness.Set((int)Math.Round(v * 100));
+                });
+                var both = new StackPanel { Orientation = Orientation.Horizontal };
+                both.Children.Add(_masterRow.Root);
+                both.Children.Add(_brightRow.Root);
+                MasterHost.Child = both;
+                SyncBrightness(_brightness.Value);
+            }
+            else MasterHost.Child = _masterRow.Root;
             SyncMaster(Math.Max(0, _audio.MasterVolume), _audio.Muted);
         }
         else _masterRow.Name.Text = _audio.DeviceName;
@@ -830,6 +915,33 @@ public partial class MainWindow : Window
     Updater.Release? _update;
     bool _updating;
 
+    /// <summary>Al arrancar y cada 6 horas: si hay versión nueva, punto azul en el engranaje.</summary>
+    async Task AutoCheckUpdatesAsync()
+    {
+        await Task.Delay(TimeSpan.FromSeconds(20));
+        while (true)
+        {
+            if (_update == null && !_updating)
+            {
+                try
+                {
+                    var r = await Updater.CheckAsync();
+                    if (r != null) ShowUpdateAvailable(r);
+                }
+                catch (Exception ex) { Log.Write("Comprobación de actualizaciones: " + ex.Message); }
+            }
+            await Task.Delay(TimeSpan.FromHours(6));
+        }
+    }
+
+    void ShowUpdateAvailable(Updater.Release r)
+    {
+        _update = r;
+        UpdateText.Text = $"Nueva versión {r.Tag} disponible";
+        UpdateButton.Content = "Instalar";
+        UpdateDot.Visibility = UpdateDot2.Visibility = Visibility.Visible;
+    }
+
     async void Update_Click(object sender, RoutedEventArgs e)
     {
         if (_updating) return;
@@ -846,8 +958,7 @@ public partial class MainWindow : Window
                     UpdateText.Text = $"Estás al día (v{Updater.Current})";
                     return;
                 }
-                UpdateText.Text = $"Nueva versión {_update.Tag} disponible";
-                UpdateButton.Content = "Instalar";
+                ShowUpdateAvailable(_update);
                 return;
             }
 
@@ -872,6 +983,324 @@ public partial class MainWindow : Window
             _updating = false;
             UpdateButton.IsEnabled = true;
         }
+    }
+
+    // ======================= Avisos compactos (brillo / carga) =======================
+
+    void ShowHud(HudKind kind, double value)
+    {
+        if (_fsHidden || _e.Target > 0) return;
+        _hudKind = kind;
+        _hudValue = value;
+        _hudUntil = DateTime.Now.AddSeconds(kind == HudKind.Charge ? 2.8 : 1.8);
+        UpdateTargets();
+        RefreshHud();
+    }
+
+    void RefreshHud()
+    {
+        var green = new SolidColorBrush(ColorUtil.Hex("#34C759"));
+        switch (_hudKind)
+        {
+            case HudKind.Brightness:
+                HudGlyph.Text = "\uE706";
+                HudGlyph.Foreground = HudFill.Background = Brushes.White;
+                HudText.Text = $"{Math.Round(_hudValue * 100)}";
+                break;
+            case HudKind.Charge:
+                HudGlyph.Text = "\uE945";
+                HudGlyph.Foreground = HudFill.Background = green;
+                HudText.Text = $"{Math.Round(_hudValue * 100)}%";
+                break;
+        }
+        HudFill.Width = Math.Clamp(_hudValue, 0, 1) * HudTrack.ActualWidth;
+    }
+
+    // ======================= Brillo =======================
+
+    void OnBrightnessChanged(int v)
+    {
+        SyncBrightness(v);
+        if (DateTime.Now > _suppressBrightHudUntil) ShowHud(HudKind.Brightness, v / 100.0);
+    }
+
+    void SyncBrightness(int v)
+    {
+        if (_brightRow == null) return;
+        _uiUpdating = true;
+        try
+        {
+            _brightRow.Slider.Value = v / 100.0;
+            _brightRow.Percent.Text = $"{v}";
+        }
+        finally { _uiUpdating = false; }
+    }
+
+    // ======================= Micrófono / cámara =======================
+
+    void CheckPrivacy(DateTime now)
+    {
+        _privacyAt = now;
+        bool mic = _audio.MicInUse() || Privacy.MicInUse(), cam = Privacy.CameraInUse();
+        if (mic == _micOn && cam == _camOn) return;
+        _micOn = mic;
+        _camOn = cam;
+        MicDot.Visibility = mic ? Visibility.Visible : Visibility.Collapsed;
+        CamDot.Visibility = cam ? Visibility.Visible : Visibility.Collapsed;
+        UpdateCenterMargins();
+        UpdateTargets();
+    }
+
+    void UpdateCenterMargins()
+    {
+        // Sin separación delante del primer elemento visible
+        MicDot.Margin = new Thickness(TimerActive ? 8 : 0, 0, 0, 0);
+        CamDot.Margin = new Thickness(TimerActive || _micOn ? 6 : 0, 0, 0, 0);
+    }
+
+    // ======================= Timer =======================
+
+    TimeSpan TimerRemaining
+    {
+        get
+        {
+            if (_timerEnd == null) return _timerLeft;
+            var left = _timerEnd.Value - DateTime.Now;
+            return left > TimeSpan.Zero ? left : TimeSpan.Zero;
+        }
+    }
+
+    static string FmtTimer(TimeSpan t)
+    {
+        var s = (int)Math.Ceiling(t.TotalSeconds);
+        return s >= 3600 ? $"{s / 3600}:{s % 3600 / 60:00}:{s % 60:00}" : $"{s / 60:00}:{s % 60:00}";
+    }
+
+    void UpdateTimerUi()
+    {
+        var left = TimerRemaining;
+        TimerText.Text = FmtTimer(left);
+        TimerCompactText.Text = FmtTimer(left);
+        TimerPlayIcon.Data = _timerEnd != null ? PauseGeo : PlayGeo;
+        TimerCompact.Visibility = TimerActive ? Visibility.Visible : Visibility.Collapsed;
+        TimerText.Foreground = _timerEnd != null ? new SolidColorBrush(ColorUtil.Hex("#FF9F0A")) : Brushes.White;
+        UpdateCenterMargins();
+    }
+
+    void TickTimer(DateTime now)
+    {
+        if (_timerEnd == null) return;
+        if (now >= _timerEnd.Value)
+        {
+            _timerEnd = null;
+            _timerLeft = _timerSet;
+            UpdateTimerUi();
+            UpdateTargets();
+            System.Media.SystemSounds.Exclamation.Play();
+            var alert = new IslandNotification("jadi.timer", "¡Se acabó el tiempo!",
+                $"Temporizador de {FmtTimer(_timerSet)}", null, null, null);
+            if (DateTime.Now < _notifUntil) _notifQueue.Enqueue(alert);
+            else ShowNotification(alert);
+            return;
+        }
+        // Solo redibujar si cambia el segundo mostrado
+        var text = FmtTimer(TimerRemaining);
+        if (text != TimerText.Text) { TimerText.Text = text; TimerCompactText.Text = text; }
+    }
+
+    void TimerStart_Click(object sender, RoutedEventArgs e)
+    {
+        if (_timerEnd != null)
+        {
+            _timerLeft = TimerRemaining;   // pausa
+            _timerEnd = null;
+        }
+        else
+        {
+            if (_timerLeft <= TimeSpan.Zero) _timerLeft = _timerSet;
+            _timerEnd = DateTime.Now + _timerLeft;
+        }
+        UpdateTimerUi();
+        UpdateTargets();
+    }
+
+    void TimerReset_Click(object sender, RoutedEventArgs e)
+    {
+        _timerEnd = null;
+        _timerLeft = _timerSet;
+        UpdateTimerUi();
+        UpdateTargets();
+    }
+
+    void SetTimer(TimeSpan set)
+    {
+        bool running = _timerEnd != null;
+        _timerSet = _timerLeft = set;
+        if (running) _timerEnd = DateTime.Now + set;
+        UpdateTimerUi();
+        UpdateTargets();
+    }
+
+    void TimerPreset_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: string t } && int.TryParse(t, out var min)) SetTimer(TimeSpan.FromMinutes(min));
+    }
+
+    void TimerPlus_Click(object sender, RoutedEventArgs e) => AdjustTimer(1);
+    void TimerMinus_Click(object sender, RoutedEventArgs e) => AdjustTimer(-1);
+
+    void AdjustTimer(int minutes)
+    {
+        var delta = TimeSpan.FromMinutes(minutes);
+        var left = TimerRemaining + delta;
+        if (left < TimeSpan.FromMinutes(1) || left > TimeSpan.FromHours(10)) return;
+        if (_timerEnd != null)
+        {
+            _timerEnd = _timerEnd.Value + delta;
+        }
+        else
+        {
+            // Sin empezar: cambia la duración; en pausa: solo lo que queda
+            if (_timerLeft == _timerSet) _timerSet = left;
+            _timerLeft = left;
+        }
+        UpdateTimerUi();
+        UpdateTargets();
+    }
+
+    // ======================= Bandeja de archivos =======================
+
+    void RefreshShelf()
+    {
+        // Quitar los que ya no existen (movidos o borrados)
+        int before = Settings.Shelf.Count;
+        Settings.Shelf.RemoveAll(f => !File.Exists(f) && !Directory.Exists(f));
+        if (Settings.Shelf.Count != before) Settings.Save();
+
+        ShelfList.Children.Clear();
+        foreach (var path in Settings.Shelf) ShelfList.Children.Add(CreateShelfTile(path));
+        bool empty = Settings.Shelf.Count == 0;
+        ShelfEmpty.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
+        ShelfScroll.Visibility = empty ? Visibility.Collapsed : Visibility.Visible;
+        ShelfHint.Text = empty ? "Los archivos se quedan aquí hasta que los saques"
+            : $"{Settings.Shelf.Count} {(Settings.Shelf.Count == 1 ? "archivo" : "archivos")} · arrástralos fuera o doble clic para abrir";
+    }
+
+    FrameworkElement CreateShelfTile(string path)
+    {
+        var name = Path.GetFileName(path.TrimEnd('\\'));
+        if (name.Length == 0) name = path;
+        var tile = new Grid { Width = 78, Margin = new Thickness(2, 0, 2, 0), Background = Brushes.Transparent, Cursor = Cursors.Hand, ToolTip = path };
+        var stack = new StackPanel { Margin = new Thickness(0, 4, 0, 0) };
+        var icon = AppIcons.ForFile(path);
+        stack.Children.Add(icon != null
+            ? new Image { Source = icon, Width = 40, Height = 40 }
+            : new TextBlock { Text = "\uE8A5", FontFamily = (FontFamily)FindResource("Icons"), FontSize = 30, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center });
+        stack.Children.Add(new TextBlock
+        {
+            Text = name, FontSize = 10.5, Foreground = new SolidColorBrush(Color.FromArgb(0xCC, 255, 255, 255)),
+            TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis,
+            MaxHeight = 28, Margin = new Thickness(2, 5, 2, 0),
+        });
+        tile.Children.Add(stack);
+
+        var remove = new Button
+        {
+            Style = (Style)FindResource("CtrlButton"), Width = 20, Height = 20, ToolTip = "Quitar de la bandeja",
+            HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Opacity = 0,
+            Content = new TextBlock { Text = "\uE711", FontFamily = (FontFamily)FindResource("Icons"), FontSize = 9, Foreground = Brushes.White },
+        };
+        remove.Click += (_, _) => { Settings.Shelf.Remove(path); Settings.Save(); RefreshShelf(); };
+        tile.Children.Add(remove);
+        tile.MouseEnter += (_, _) => remove.Opacity = 1;
+        tile.MouseLeave += (_, _) => remove.Opacity = 0;
+
+        Point? down = null;
+        tile.PreviewMouseLeftButtonDown += (_, e) =>
+        {
+            if (e.ClickCount == 2)
+            {
+                try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path) { UseShellExecute = true }); }
+                catch (Exception ex) { Log.Write(ex); }
+                e.Handled = true;
+                return;
+            }
+            down = e.GetPosition(tile);
+        };
+        tile.PreviewMouseLeftButtonUp += (_, _) => down = null;
+        tile.MouseMove += (_, e) =>
+        {
+            if (down == null || e.LeftButton != MouseButtonState.Pressed) return;
+            var d = e.GetPosition(tile) - down.Value;
+            if (Math.Abs(d.X) < 6 && Math.Abs(d.Y) < 6) return;
+            down = null;
+            // Arrastrar el archivo fuera de la isla (copiar o mover a donde se suelte)
+            _draggingOut = true;
+            try
+            {
+                var data = new DataObject(DataFormats.FileDrop, new[] { path });
+                DragDrop.DoDragDrop(tile, data, DragDropEffects.Copy | DragDropEffects.Move | DragDropEffects.Link);
+            }
+            catch (Exception ex) { Log.Write(ex); }
+            finally { _draggingOut = false; }
+            RefreshShelf();
+        };
+        return tile;
+    }
+
+    void ShelfClear_Click(object sender, RoutedEventArgs e)
+    {
+        Settings.Shelf.Clear();
+        Settings.Save();
+        RefreshShelf();
+    }
+
+    void ShelfScroll_Wheel(object sender, MouseWheelEventArgs e)
+    {
+        ShelfScroll.ScrollToHorizontalOffset(ShelfScroll.HorizontalOffset - e.Delta / 2.0);
+        e.Handled = true;
+    }
+
+    static bool HasFiles(DragEventArgs e) => e.Data.GetDataPresent(DataFormats.FileDrop);
+
+    void Island_DragEnter(object sender, DragEventArgs e)
+    {
+        if (_draggingOut || !HasFiles(e)) { e.Effects = DragDropEffects.None; e.Handled = true; return; }
+        e.Effects = DragDropEffects.Copy;
+        e.Handled = true;
+        _hoverWanted = true;
+        if (!_hover)
+        {
+            _hover = true;
+            SetTab(Tab.Shelf, animate: false);
+            UpdateTargets();
+        }
+        else if (_tab != Tab.Shelf) SetTab(Tab.Shelf);
+    }
+
+    void Island_DragOver(object sender, DragEventArgs e)
+    {
+        e.Effects = !_draggingOut && HasFiles(e) ? DragDropEffects.Copy : DragDropEffects.None;
+        e.Handled = true;
+    }
+
+    void Island_DragLeave(object sender, DragEventArgs e)
+    {
+        if (_draggingOut) return;
+        _hoverWanted = false;
+        _hoverTimer.Interval = TimeSpan.FromMilliseconds(600);
+        _hoverTimer.Stop(); _hoverTimer.Start();
+    }
+
+    void Island_Drop(object sender, DragEventArgs e)
+    {
+        e.Handled = true;
+        if (_draggingOut || e.Data.GetData(DataFormats.FileDrop) is not string[] files) return;
+        foreach (var f in files)
+            if (!Settings.Shelf.Contains(f, StringComparer.OrdinalIgnoreCase)) Settings.Shelf.Add(f);
+        Settings.Save();
+        _hoverWanted = true;
+        RefreshShelf();
     }
 
     // ======================= Notificaciones =======================
@@ -1000,6 +1429,7 @@ public partial class MainWindow : Window
         var site = (attribution ?? "").ToLowerInvariant();
         string chat = "\uE8BD", web = "\uE774", bell = "\uEA8F";
 
+        if (id == "jadi.timer") return ("Timer", ColorUtil.Hex("#FF9F0A"), "\uE916");
         if (id.Contains("whatsapp") || site.Contains("whatsapp")) return ("WhatsApp", ColorUtil.Hex("#25D366"), chat);
         if (id.Contains("instagram") || site.Contains("instagram")) return ("Instagram", ColorUtil.Hex("#E1306C"), "\uE722");
         if (id.Contains("discord") || site.Contains("discord")) return ("Discord", ColorUtil.Hex("#5865F2"), chat);
@@ -1171,6 +1601,8 @@ public partial class MainWindow : Window
         }
 
         if (_tab == Tab.Now) RefreshCalendar();
+        if ((now - _privacyAt).TotalSeconds >= 2) CheckPrivacy(now);
+        TickTimer(now);
         CheckNotification(now);
         CheckVolume(now);
         if (_hudUntil != default && now >= _hudUntil)
@@ -1231,10 +1663,12 @@ public partial class MainWindow : Window
     void UpdateBattery(DateTime now)
     {
         _batteryAt = now;
-        bool had = Battery.Has;
+        bool had = Battery.Has, wasCharging = Battery.Charging;
         Battery.Refresh();
         if (Battery.Has != had) UpdateTargets();
         if (!Battery.Has) return;
+        // Al enchufar el cargador: aviso con el porcentaje y un rayo verde
+        if (had && !wasCharging && Battery.Charging) ShowHud(HudKind.Charge, Battery.Percent / 100.0);
 
         int pct = Battery.Percent;
         BatteryText.Text = $"{pct}%";

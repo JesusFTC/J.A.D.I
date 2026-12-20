@@ -17,6 +17,12 @@ Una isla dinámica para Windows, con animaciones suaves estilo macOS.
 - **Batería** en la píldora (en portátiles): verde cargando, roja con 20% o menos.
 - **Estilos** Aurora, Notch y Minimal (vista de reproducción al estilo iPhone, sin pestañas).
 - **Actualizaciones**: Ajustes > Actualizaciones > Buscar descarga e instala la última release de GitHub y reinicia la isla.
+- **Timer / Pomodoro**: pestaña Timer con 5, 10, 25 y 45 min; la cuenta atrás se ve en la píldora y avisa al terminar.
+- **Bandeja de archivos**: arrastra archivos a la isla para guardarlos y sácalos arrastrando cuando los necesites.
+- **Micrófono y cámara**: puntito naranja (micrófono) o verde (cámara) en la píldora mientras alguna app los usa.
+- **Brillo** (portátiles): control en el Mezclador y aviso al cambiarlo con las teclas.
+- **Aviso al enchufar el cargador** con el porcentaje de batería.
+- **Aviso de actualizaciones**: punto azul en el engranaje cuando hay una versión nueva.
 - **Aviso de volumen** al cambiarlo con el teclado.
 - Se asoma unos segundos al cambiar de canción.
 - Se oculta en juegos y apps a pantalla completa (se puede desactivar en Ajustes).

@@ -91,6 +91,32 @@ public sealed class AudioService : IDisposable
         }
     }
 
+    /// <summary>¿Alguna app (que no sea esta) está grabando de un micrófono ahora mismo?</summary>
+    public bool MicInUse()
+    {
+        try
+        {
+            _enumerator ??= new MMDeviceEnumerator();
+            uint self = (uint)Environment.ProcessId;
+            foreach (var dev in _enumerator.EnumerateAudioEndPoints(DataFlow.Capture, DeviceState.Active))
+            {
+                using (dev)
+                {
+                    var sessions = dev.AudioSessionManager.Sessions;
+                    for (int i = 0; i < sessions.Count; i++)
+                    {
+                        var s = sessions[i];
+                        if (s.State != NAudio.CoreAudioApi.Interfaces.AudioSessionState.AudioSessionStateActive) continue;
+                        try { if (s.GetProcessID == self) continue; } catch { }
+                        return true;
+                    }
+                }
+            }
+        }
+        catch (Exception ex) { Log.Write("MicInUse: " + ex.Message); }
+        return false;
+    }
+
     public List<AudioSessionControl> GetSessions()
     {
         var list = new List<AudioSessionControl>();
