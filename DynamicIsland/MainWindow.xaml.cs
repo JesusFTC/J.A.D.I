@@ -242,7 +242,7 @@ public partial class MainWindow : Window
             if (_mode == Mode.Media) ProgressRow.Visibility = Visibility.Visible;
         }
         // Sin pestañas en la vista Minimal (el menú del clic derecho lleva a Mezclador/Ajustes)
-        bool header = !(IsMinimal && _tab == Tab.Now);
+        bool header = !min;
         HeaderBar.Visibility = header ? Visibility.Visible : Visibility.Collapsed;
         HeaderRow.Height = new GridLength(header ? 42 : 0);
         UpdateProgress();
@@ -314,12 +314,13 @@ public partial class MainWindow : Window
         CompactClock.Visibility = !hud && _mode == Mode.Idle ? Visibility.Visible : Visibility.Collapsed;
         _batteryShown = !hud && Battery.Has;
         CompactBattery.Visibility = _batteryShown ? Visibility.Visible : Visibility.Collapsed;
-        // En reposo: hora a la izquierda y batería a la derecha; con música, batería en el centro
+        // Batería a la derecha (en lugar del ecualizador con música); en reposo, la hora pasa a la izquierda
         bool idleBattery = _batteryShown && _mode == Mode.Idle;
         CompactClock.HorizontalAlignment = idleBattery ? HorizontalAlignment.Left : HorizontalAlignment.Center;
         CompactClock.Margin = new Thickness(idleBattery ? 16 : 0, 0, 0, 0);
-        CompactBattery.HorizontalAlignment = idleBattery ? HorizontalAlignment.Right : HorizontalAlignment.Center;
-        CompactBattery.Margin = new Thickness(0, 0, idleBattery ? 14 : 0, 0);
+        CompactBattery.HorizontalAlignment = HorizontalAlignment.Right;
+        CompactBattery.Margin = new Thickness(0, 0, 14, 0);
+        CompactBars.Visibility = _batteryShown ? Visibility.Collapsed : Visibility.Visible;
         EnsureRendering();
     }
 
@@ -1035,6 +1036,8 @@ public partial class MainWindow : Window
         _media.Seek(e.GetPosition(ProgressTrack).X / ProgressTrack.ActualWidth);
         UpdateProgress();
     }
+
+    void MinSettings_Click(object sender, RoutedEventArgs e) => SetTab(Tab.Settings);
 
     void MinProgressTrack_MouseDown(object sender, MouseButtonEventArgs e)
     {

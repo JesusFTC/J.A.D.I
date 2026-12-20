@@ -303,7 +303,7 @@
                             </Border>
                             <Border x:Name="CompactArt" CornerRadius="7"/>
                         </Grid>
-                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,13,0" Height="18">
+                        <StackPanel x:Name="CompactBars" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,13,0" Height="18">
                             <Border x:Name="Bar0" Width="3" Height="3" CornerRadius="1.5" Margin="1.5,0" VerticalAlignment="Center"/>
                             <Border x:Name="Bar1" Width="3" Height="3" CornerRadius="1.5" Margin="1.5,0" VerticalAlignment="Center"/>
                             <Border x:Name="Bar2" Width="3" Height="3" CornerRadius="1.5" Margin="1.5,0" VerticalAlignment="Center"/>
@@ -524,6 +524,10 @@
                                     </Grid>
                                     <TextBlock x:Name="MinDurText" Grid.Column="2" FontSize="11" Foreground="#80FFFFFF" HorizontalAlignment="Right" VerticalAlignment="Center"/>
                                 </Grid>
+                                <Button Grid.Row="2" Style="{StaticResource CtrlButton}" Width="30" Height="30" HorizontalAlignment="Right"
+                                        VerticalAlignment="Center" Margin="0,4,-6,0" ToolTip="Ajustes" Click="MinSettings_Click">
+                                    <TextBlock Text="&#xE713;" FontFamily="{StaticResource Icons}" FontSize="13" Foreground="#66FFFFFF"/>
+                                </Button>
                                 <StackPanel x:Name="MinControls" Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,4,0,0">
                                     <Button x:Name="MinPrevButton" Style="{StaticResource CtrlButton}" Width="52" Height="46" Click="Prev_Click">
                                         <Viewbox Height="15">
