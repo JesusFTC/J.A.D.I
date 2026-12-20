@@ -16,6 +16,9 @@ static class Settings
     /// <summary>Intensidad del brillo de color, 0..100.</summary>
     public static int Glow { get; set; } = 25;
 
+    /// <summary>Ocultar la isla cuando hay un juego/app a pantalla completa.</summary>
+    public static bool HideFullscreen { get; set; } = true;
+
     public static void Load()
     {
         try
@@ -25,6 +28,7 @@ static class Settings
             var style = k.GetValue("Style") as string;
             if (style == Aurora || style == Notch) Style = style;
             if (k.GetValue("Glow") is int g) Glow = Math.Clamp(g, 0, 100);
+            if (k.GetValue("HideFullscreen") is int hf) HideFullscreen = hf != 0;
         }
         catch (Exception ex) { Log.Write(ex); }
     }
@@ -36,6 +40,7 @@ static class Settings
             using var k = Registry.CurrentUser.CreateSubKey(Key);
             k.SetValue("Style", Style);
             k.SetValue("Glow", Glow, RegistryValueKind.DWord);
+            k.SetValue("HideFullscreen", HideFullscreen ? 1 : 0, RegistryValueKind.DWord);
         }
         catch (Exception ex) { Log.Write(ex); }
     }

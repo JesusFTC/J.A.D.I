@@ -485,6 +485,11 @@
                                               VerticalAlignment="Center" Click="AutoStartToggle_Click"/>
                             </Grid>
                             <Grid Height="38">
+                                <TextBlock Text="Ocultar en pantalla completa" FontSize="13" VerticalAlignment="Center"/>
+                                <ToggleButton x:Name="FullscreenToggle" Style="{StaticResource ToggleSwitch}" HorizontalAlignment="Right"
+                                              VerticalAlignment="Center" Click="FullscreenToggle_Click"/>
+                            </Grid>
+                            <Grid Height="38">
                                 <TextBlock Text="Dynamic Island para Windows" FontSize="11" Foreground="#59FFFFFF" VerticalAlignment="Center"/>
                                 <Button Style="{StaticResource TabButton}" Content="Salir" Background="#1AFFFFFF" HorizontalAlignment="Right"
                                         VerticalAlignment="Center" Click="Exit_Click"/>

@@ -61,6 +61,9 @@ public partial class MainWindow : Window
     float _peak, _lastVol = -1;
     bool _lastMuted;
     MixerRow? _masterRow;
+    IntPtr _hwnd;
+    bool _fsHidden;
+    int _fsCounter;
     double _glowR, _glowG, _glowB, _glowOpacity = 0.4;
 
     bool IsNotch => Settings.Style == Settings.Notch;
@@ -135,7 +138,7 @@ public partial class MainWindow : Window
     {
         // Sin Alt+Tab y sin robar el foco al hacer clic
         const int GWL_EXSTYLE = -20, WS_EX_TOOLWINDOW = 0x80, WS_EX_NOACTIVATE = 0x08000000;
-        var hwnd = new WindowInteropHelper(this).Handle;
+        var hwnd = _hwnd = new WindowInteropHelper(this).Handle;
         SetWindowLong(hwnd, GWL_EXSTYLE, GetWindowLong(hwnd, GWL_EXSTYLE) | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE);
     }
 
@@ -206,7 +209,7 @@ public partial class MainWindow : Window
     (double w, double h) ExpandedSize() => _tab switch
     {
         Tab.Mixer => (ExpandedW, 238),
-        Tab.Settings => (ExpandedW, 228),
+        Tab.Settings => (ExpandedW, 266),
         _ => _mode switch
         {
             Mode.Media => (ExpandedW, 190),
@@ -310,7 +313,7 @@ public partial class MainWindow : Window
     void OnTrackChanged()
     {
         // "Asomarse" unos segundos al cambiar de canción
-        if ((DateTime.Now - _startedAt).TotalSeconds < 3 || _hover) return;
+        if ((DateTime.Now - _startedAt).TotalSeconds < 3 || _hover || _fsHidden) return;
         SetTab(Tab.Now, animate: false);
         _peekUntil = DateTime.Now.AddSeconds(3.2);
         UpdateTargets();
@@ -421,7 +424,7 @@ public partial class MainWindow : Window
 
         if (first || changed) SyncMaster(v, m);
         // Aviso de volumen al cambiarlo con el teclado o desde Windows
-        if (changed && now > _suppressHudUntil && _e.Target == 0)
+        if (changed && now > _suppressHudUntil && _e.Target == 0 && !_fsHidden)
         {
             _hudUntil = now.AddSeconds(1.8);
             UpdateTargets();
@@ -692,6 +695,7 @@ public partial class MainWindow : Window
             GlowSlider.Value = Settings.Glow / 100.0;
             GlowText.Text = Settings.Glow == 0 ? "No" : $"{Settings.Glow}%";
             AutoStartToggle.IsChecked = AutoStart.IsEnabled;
+            FullscreenToggle.IsChecked = Settings.HideFullscreen;
         }
         finally { _uiUpdating = false; }
     }
@@ -721,6 +725,39 @@ public partial class MainWindow : Window
         try { AutoStart.Set(AutoStartToggle.IsChecked == true); }
         catch (Exception ex) { Log.Write(ex); }
         AutoStartToggle.IsChecked = AutoStart.IsEnabled;
+    }
+
+    void FullscreenToggle_Click(object sender, RoutedEventArgs e)
+    {
+        Settings.HideFullscreen = FullscreenToggle.IsChecked == true;
+        Settings.Save();
+    }
+
+    // ======================= Pantalla completa =======================
+
+    void CheckFullscreen()
+    {
+        if (++_fsCounter % 4 != 0 || _hwnd == IntPtr.Zero) return; // ~4 veces por segundo
+        bool fs = Settings.HideFullscreen && Fullscreen.IsActive(_hwnd);
+        if (fs == _fsHidden) return;
+        _fsHidden = fs;
+
+        if (fs)
+        {
+            _hover = _hoverWanted = false;
+            _peekUntil = _hudUntil = default;
+            UpdateTargets();
+            var fade = new DoubleAnimation(0, TimeSpan.FromMilliseconds(180));
+            fade.Completed += (_, _) => { if (_fsHidden) Visibility = Visibility.Hidden; };
+            BeginAnimation(OpacityProperty, fade);
+        }
+        else
+        {
+            Visibility = Visibility.Visible;
+            Topmost = false; Topmost = true;
+            BeginAnimation(OpacityProperty, new DoubleAnimation(1, TimeSpan.FromMilliseconds(260)) { EasingFunction = new CubicEase() });
+            EnsureRendering();
+        }
     }
 
     void Exit_Click(object sender, RoutedEventArgs e) => Application.Current.Shutdown();
@@ -768,6 +805,7 @@ public partial class MainWindow : Window
             _peak = _audio.Peak();
             if (_peak > 0.015f) _lastLoud = now;
         }
+        CheckFullscreen();
         SetMode(ComputeMode());
 
         if (_peekUntil != default && now >= _peekUntil)
@@ -839,7 +877,7 @@ public partial class MainWindow : Window
 
     void EnsureRendering()
     {
-        if (_rendering || !NeedFrames) return;
+        if (_rendering || !NeedFrames || _fsHidden) return;
         _rendering = true;
         _lastFrame = TimeSpan.Zero;
         CompositionTarget.Rendering += OnFrame;
@@ -870,7 +908,7 @@ public partial class MainWindow : Window
         // Al terminar de cerrarse, volver a la pestaña Música
         if (_e.Target == 0 && _e.Value < 0.05 && _tab != Tab.Now) SetTab(Tab.Now, animate: false);
 
-        if (!NeedFrames)
+        if (!NeedFrames || (_fsHidden && Visibility != Visibility.Visible))
         {
             CompositionTarget.Rendering -= OnFrame;
             _rendering = false;

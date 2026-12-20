@@ -1,4 +1,4 @@
-# J.A.D.I — Just Another Dynamic Island
+﻿# J.A.D.I — Just Another Dynamic Island
 
 Una isla dinámica para Windows, con animaciones suaves estilo macOS.
 
@@ -8,13 +8,14 @@ Una isla dinámica para Windows, con animaciones suaves estilo macOS.
 - **Píldora compacta**: portada + ecualizador que sigue el audio real. Sin nada sonando, muestra la hora de forma discreta.
 - **Vista expandida** al pasar el ratón, con tres pestañas:
   - **Música**: portada, título, artista, controles, barra de progreso (clic para saltar) y volumen.
-  - **Mezclador**: volumen general y por aplicación, como el mezclador de Windows.
-  - **Ajustes**: estilo, brillo, iniciar con Windows y salir.
+  - **Mezclador**: volumen general y por aplicación en barras verticales, como el mezclador de Windows.
+  - **Ajustes**: estilo, brillo, iniciar con Windows, ocultar en pantalla completa y salir.
 - **Estilos**:
   - **Aurora**: isla flotante con un brillo suave del color de la portada (intensidad regulable).
   - **Notch**: pegada al borde superior de la pantalla, como el notch de un Mac.
 - **Aviso de volumen** al cambiarlo con el teclado.
 - Se asoma unos segundos al cambiar de canción.
+- Se oculta en juegos y apps a pantalla completa (se puede desactivar en Ajustes).
 - Arranca sola con Windows (se puede desactivar en Ajustes).
 
 ## Instalar (portable)
