@@ -72,6 +72,10 @@ public partial class MainWindow : Window
     double _glowR, _glowG, _glowB, _glowOpacity = 0.4;
 
     bool IsNotch => Settings.Style == Settings.Notch;
+    bool IsMinimal => Settings.Style == Settings.Minimal;
+    /// <summary>Vista Minimal: solo portada, título, barra y controles (estilo iPhone).</summary>
+    bool MinimalNow => IsMinimal && _tab == Tab.Now && _mode == Mode.Media;
+    Border[] _minBars = Array.Empty<Border>();
 
     public MainWindow()
     {
@@ -80,10 +84,11 @@ public partial class MainWindow : Window
         Resources["AccentBrush"] = new SolidColorBrush(Colors.White);
 
         _bars = new[] { Bar0, Bar1, Bar2, Bar3 };
+        _minBars = new[] { MinBar0, MinBar1, MinBar2, MinBar3 };
         foreach (var b in _bars) b.Background = _accentBrush;
         ProgressFill.Background = _accentBrush;
         ContentRoot.Clip = _clip;
-        PlayIcon.Data = PlayGeo;
+        PlayIcon.Data = MinPlayIcon.Data = PlayGeo;
 
         // Arrancar ya en la posición del estilo elegido
         _y.Value = _y.Target = IsNotch ? 0 : 8;
@@ -158,6 +163,9 @@ public partial class MainWindow : Window
         settings.Click += (_, _) => { _hover = _hoverWanted = true; SetTab(Tab.Settings); UpdateTargets(); };
         var exit = new MenuItem { Header = "Salir" };
         exit.Click += (_, _) => Application.Current.Shutdown();
+        var mixer = new MenuItem { Header = "Mezclador" };
+        mixer.Click += (_, _) => { _hover = _hoverWanted = true; SetTab(Tab.Mixer); UpdateTargets(); };
+        menu.Items.Add(mixer);
         menu.Items.Add(settings);
         menu.Items.Add(new Separator());
         menu.Items.Add(exit);
@@ -214,17 +222,39 @@ public partial class MainWindow : Window
             SetArt(_media.Art);
         }
         UpdateClock();
+        ApplyMinimal();
     }
 
-    (double w, double h) ExpandedSize() => _tab switch
+    void ApplyMinimal()
+    {
+        bool min = MinimalNow;
+        MinimalPanel.Visibility = min ? Visibility.Visible : Visibility.Collapsed;
+        if (min)
+        {
+            MediaPanel.Visibility = Visibility.Collapsed;
+            ProgressRow.Visibility = Visibility.Collapsed;
+        }
+        else if (_mode != Mode.Idle)
+        {
+            MediaPanel.Visibility = Visibility.Visible;
+            if (_mode == Mode.Media) ProgressRow.Visibility = Visibility.Visible;
+        }
+        // Sin pestañas en la vista Minimal (el menú del clic derecho lleva a Mezclador/Ajustes)
+        bool header = !(IsMinimal && _tab == Tab.Now);
+        HeaderBar.Visibility = header ? Visibility.Visible : Visibility.Collapsed;
+        HeaderRow.Height = new GridLength(header ? 42 : 0);
+        UpdateProgress();
+    }
+
+    (double w, double h) ExpandedSize() => MinimalNow ? (380, 158) : _tab switch
     {
         Tab.Mixer => (ExpandedW, 238),
         Tab.Settings => (ExpandedW, 304),
         _ => _mode switch
         {
             Mode.Media => (ExpandedW, 190),
-            Mode.Audio => (ExpandedW, 160),
-            _ => (ExpandedW, 158),
+            Mode.Audio => (ExpandedW, IsMinimal ? 118 : 160),
+            _ => (ExpandedW, IsMinimal ? 116 : 158),
         },
     };
 
@@ -255,6 +285,7 @@ public partial class MainWindow : Window
             (w, h) = ExpandedSize();
             r = notch ? 26 : 32;
             ExpandedView.Height = h;
+            ExpandedView.Width = w;
         }
         else if (notif)
         {
@@ -298,6 +329,7 @@ public partial class MainWindow : Window
 
         if (tab == Tab.Mixer) RefreshMixer();
         if (tab == Tab.Settings) RefreshSettingsUi();
+        ApplyMinimal();
         if (tab == Tab.Now) { UpdateProgress(); UpdateClock(); }
 
         if (changed && animate)
@@ -353,13 +385,16 @@ public partial class MainWindow : Window
         {
             BigArt.Background = null;
             CompactArt.Background = null;
+            MinArt.Background = null;
             return;
         }
         BigArt.Background = new ImageBrush(art) { Stretch = Stretch.UniformToFill };
         CompactArt.Background = new ImageBrush(art) { Stretch = Stretch.UniformToFill };
+        MinArt.Background = new ImageBrush(art) { Stretch = Stretch.UniformToFill };
         var fade = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(380)) { EasingFunction = new CubicEase() };
         BigArt.BeginAnimation(OpacityProperty, fade);
         CompactArt.BeginAnimation(OpacityProperty, fade);
+        MinArt.BeginAnimation(OpacityProperty, fade);
     }
 
     void RefreshMediaTexts()
@@ -368,10 +403,12 @@ public partial class MainWindow : Window
         ArtistText.Text = _media.Artist;
         AlbumText.Text = _media.Album;
         AlbumText.Visibility = string.IsNullOrWhiteSpace(_media.Album) ? Visibility.Collapsed : Visibility.Visible;
-        PlayIcon.Data = _media.IsPlaying ? PauseGeo : PlayGeo;
-        PrevButton.IsEnabled = _media.CanPrev;
-        NextButton.IsEnabled = _media.CanNext;
-        ProgressTrack.IsHitTestVisible = _media.CanSeek;
+        PlayIcon.Data = MinPlayIcon.Data = _media.IsPlaying ? PauseGeo : PlayGeo;
+        PrevButton.IsEnabled = MinPrevButton.IsEnabled = _media.CanPrev;
+        NextButton.IsEnabled = MinNextButton.IsEnabled = _media.CanNext;
+        ProgressTrack.IsHitTestVisible = MinProgressTrack.IsHitTestVisible = _media.CanSeek;
+        MinTitle.Text = _media.Title;
+        MinArtist.Text = _media.Artist;
 
         var (name, color, glyph) = AppInfo(_media.AppId);
         AppNameText.Text = name;
@@ -710,11 +747,13 @@ public partial class MainWindow : Window
         _uiUpdating = true;
         try
         {
-            bool notch = IsNotch;
-            StyleTab(StyleAuroraButton, !notch);
+            bool notch = IsNotch, min = IsMinimal;
+            StyleTab(StyleAuroraButton, !notch && !min);
             StyleTab(StyleNotchButton, notch);
+            StyleTab(StyleMinimalButton, min);
             StyleDesc.Text = notch
                 ? "Notch: pegada al borde superior de la pantalla, como el notch de un Mac."
+                : min ? "Minimal: sin pestañas ni brillo, solo portada, canción y controles, como en el iPhone."
                 : "Aurora: isla flotante con un brillo suave del color de la portada.";
             GlowSlider.Value = Settings.Glow / 100.0;
             GlowText.Text = Settings.Glow == 0 ? "No" : $"{Settings.Glow}%";
@@ -730,11 +769,14 @@ public partial class MainWindow : Window
         Settings.Style = style;
         Settings.Save();
         RefreshSettingsUi();
+        ApplyMinimal();
+        EnsureRendering();
         UpdateTargets();
     }
 
     void StyleAurora_Click(object sender, RoutedEventArgs e) => SetStyle(Settings.Aurora);
     void StyleNotch_Click(object sender, RoutedEventArgs e) => SetStyle(Settings.Notch);
+    void StyleMinimal_Click(object sender, RoutedEventArgs e) => SetStyle(Settings.Minimal);
 
     void GlowSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
@@ -970,7 +1012,7 @@ public partial class MainWindow : Window
     void Play_Click(object sender, RoutedEventArgs e)
     {
         // Respuesta inmediata; el sistema lo confirmará después
-        PlayIcon.Data = PlayIcon.Data == PauseGeo ? PlayGeo : PauseGeo;
+        PlayIcon.Data = MinPlayIcon.Data = PlayIcon.Data == PauseGeo ? PlayGeo : PauseGeo;
         _media.TogglePlayPause();
     }
 
@@ -981,6 +1023,13 @@ public partial class MainWindow : Window
     {
         if (ProgressTrack.ActualWidth <= 0) return;
         _media.Seek(e.GetPosition(ProgressTrack).X / ProgressTrack.ActualWidth);
+        UpdateProgress();
+    }
+
+    void MinProgressTrack_MouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (MinProgressTrack.ActualWidth <= 0) return;
+        _media.Seek(e.GetPosition(MinProgressTrack).X / MinProgressTrack.ActualWidth);
         UpdateProgress();
     }
 
@@ -1030,6 +1079,15 @@ public partial class MainWindow : Window
         var dur = _media.Duration;
         var pos = _media.Position;
         bool has = dur.TotalSeconds >= 1;
+        if (MinimalNow)
+        {
+            MinProgressRow.Visibility = has ? Visibility.Visible : Visibility.Hidden;
+            if (!has) return;
+            MinProgressFill.Width = Math.Max(4, MinProgressTrack.ActualWidth * (pos.TotalSeconds / dur.TotalSeconds));
+            MinPosText.Text = Fmt(pos);
+            MinDurText.Text = "-" + Fmt(dur - pos);
+            return;
+        }
         ProgressRow.Visibility = has ? Visibility.Visible : Visibility.Hidden;
         if (!has) return;
         ProgressFill.Width = Math.Max(5, ProgressTrack.ActualWidth * (pos.TotalSeconds / dur.TotalSeconds));
@@ -1054,7 +1112,7 @@ public partial class MainWindow : Window
     bool BarsActive => _mode != Mode.Idle && (IsPlayingNow || !_barsSettled);
     bool IsPlayingNow => _mode == Mode.Audio || (_mode == Mode.Media && _media.IsPlaying);
 
-    bool ColorGlow => _mode == Mode.Media && _media.IsPlaying && _media.Art != null && Settings.Glow > 0;
+    bool ColorGlow => !IsMinimal && _mode == Mode.Media && _media.IsPlaying && _media.Art != null && Settings.Glow > 0;
     Color GlowTargetColor => ColorGlow ? _media.Accent : Colors.Black;
     double GlowTargetOpacity => ColorGlow ? 0.08 + 0.5 * Settings.Glow / 100.0 : (IsNotch ? 0.3 : 0.4);
 
@@ -1136,7 +1194,7 @@ public partial class MainWindow : Window
 
         // Expandida: aparece cuando ya hay espacio, con una ligera escala
         double eo = Math.Clamp((e - 0.3) / 0.7, 0, 1);
-        Canvas.SetLeft(ExpandedView, (w - ExpandedW) / 2);
+        Canvas.SetLeft(ExpandedView, (w - ExpandedView.Width) / 2);
         Canvas.SetTop(ExpandedView, x);
         ExpandedView.Opacity = eo;
         ExpandedScale.ScaleX = ExpandedScale.ScaleY = 0.9 + 0.1 * e;
@@ -1173,6 +1231,7 @@ public partial class MainWindow : Window
             _barH[i] += (target - _barH[i]) * (1 - Math.Exp(-dt * 22));
             if (Math.Abs(_barH[i] - 3) > 0.1) settled = false;
             _bars[i].Height = _barH[i];
+            _minBars[i].Height = _barH[i];
         }
         _barsSettled = !playing && settled;
     }

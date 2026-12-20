@@ -9,6 +9,7 @@ static class Settings
 
     public const string Aurora = "Aurora";
     public const string Notch = "Notch";
+    public const string Minimal = "Minimal";
 
     /// <summary>"Aurora" (isla flotante con brillo de color) o "Notch" (pegada al borde superior).</summary>
     public static string Style { get; set; } = Aurora;
@@ -29,7 +30,7 @@ static class Settings
             using var k = Registry.CurrentUser.OpenSubKey(Key);
             if (k == null) return;
             var style = k.GetValue("Style") as string;
-            if (style == Aurora || style == Notch) Style = style;
+            if (style == Aurora || style == Notch || style == Minimal) Style = style;
             if (k.GetValue("Glow") is int g) Glow = Math.Clamp(g, 0, 100);
             if (k.GetValue("HideFullscreen") is int hf) HideFullscreen = hf != 0;
             if (k.GetValue("Notifications") is int nt) Notifications = nt != 0;

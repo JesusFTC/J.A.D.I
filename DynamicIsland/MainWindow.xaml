@@ -367,12 +367,12 @@
                 <Grid x:Name="ExpandedView" Width="460" Height="206" RenderTransformOrigin="0.5,0" Visibility="Hidden">
                     <Grid.RenderTransform><ScaleTransform x:Name="ExpandedScale"/></Grid.RenderTransform>
                     <Grid.RowDefinitions>
-                        <RowDefinition Height="42"/>
+                        <RowDefinition x:Name="HeaderRow" Height="42"/>
                         <RowDefinition Height="*"/>
                     </Grid.RowDefinitions>
 
                     <!-- Cabecera con pestañas -->
-                    <Grid Margin="14,12,12,0" Height="28" VerticalAlignment="Top">
+                    <Grid x:Name="HeaderBar" Margin="14,12,12,0" Height="28" VerticalAlignment="Top">
                         <StackPanel Orientation="Horizontal">
                             <Button x:Name="TabNowButton" Style="{StaticResource TabButton}" Click="TabNow_Click">
                                 <StackPanel Orientation="Horizontal">
@@ -469,6 +469,70 @@
                                 </Grid>
                             </Grid>
 
+                            <!-- Estilo Minimal: reproducción al estilo iPhone -->
+                            <Grid x:Name="MinimalPanel" Margin="18,16,18,0" VerticalAlignment="Top" Visibility="Collapsed">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                </Grid.RowDefinitions>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Grid Width="44" Height="44">
+                                        <Border CornerRadius="10" Background="#1E1E1E">
+                                            <TextBlock x:Name="MinGlyph" Text="&#xE8D6;" FontFamily="{StaticResource Icons}" FontSize="18"
+                                                       Foreground="#55FFFFFF" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                        </Border>
+                                        <Border x:Name="MinArt" CornerRadius="10"/>
+                                    </Grid>
+                                    <StackPanel Grid.Column="1" Margin="12,0,10,0" VerticalAlignment="Center">
+                                        <TextBlock x:Name="MinTitle" FontSize="15" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                        <TextBlock x:Name="MinArtist" FontSize="13" Foreground="#99FFFFFF" TextTrimming="CharacterEllipsis"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Height="18">
+                                        <Border x:Name="MinBar0" Width="2.5" Height="3" CornerRadius="1.25" Margin="1,0" VerticalAlignment="Center" Background="#B3FFFFFF"/>
+                                        <Border x:Name="MinBar1" Width="2.5" Height="3" CornerRadius="1.25" Margin="1,0" VerticalAlignment="Center" Background="#B3FFFFFF"/>
+                                        <Border x:Name="MinBar2" Width="2.5" Height="3" CornerRadius="1.25" Margin="1,0" VerticalAlignment="Center" Background="#B3FFFFFF"/>
+                                        <Border x:Name="MinBar3" Width="2.5" Height="3" CornerRadius="1.25" Margin="1,0" VerticalAlignment="Center" Background="#B3FFFFFF"/>
+                                    </StackPanel>
+                                </Grid>
+                                <Grid x:Name="MinProgressRow" Grid.Row="1" Margin="0,12,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="36"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="40"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock x:Name="MinPosText" FontSize="11" Foreground="#80FFFFFF" VerticalAlignment="Center"/>
+                                    <Grid x:Name="MinProgressTrack" Grid.Column="1" Height="14" Margin="4,0" Background="Transparent"
+                                          Cursor="Hand" MouseLeftButtonDown="MinProgressTrack_MouseDown">
+                                        <Border Height="4" CornerRadius="2" Background="#33FFFFFF"/>
+                                        <Border x:Name="MinProgressFill" Height="4" CornerRadius="2" HorizontalAlignment="Left" Width="0" Background="#D9FFFFFF"/>
+                                    </Grid>
+                                    <TextBlock x:Name="MinDurText" Grid.Column="2" FontSize="11" Foreground="#80FFFFFF" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                                </Grid>
+                                <StackPanel x:Name="MinControls" Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,4,0,0">
+                                    <Button x:Name="MinPrevButton" Style="{StaticResource CtrlButton}" Width="52" Height="46" Click="Prev_Click">
+                                        <Viewbox Height="15">
+                                            <Path Data="M18,0 L9,6 L18,12 Z M9,0 L0,6 L9,12 Z" Fill="White" Stroke="White" StrokeThickness="1.2" StrokeLineJoin="Round"/>
+                                        </Viewbox>
+                                    </Button>
+                                    <Button Style="{StaticResource CtrlButton}" Width="60" Height="50" Margin="10,0" Click="Play_Click">
+                                        <Viewbox Height="22">
+                                            <Path x:Name="MinPlayIcon" Fill="White" Stroke="White" StrokeThickness="1.2" StrokeLineJoin="Round"/>
+                                        </Viewbox>
+                                    </Button>
+                                    <Button x:Name="MinNextButton" Style="{StaticResource CtrlButton}" Width="52" Height="46" Click="Next_Click">
+                                        <Viewbox Height="15">
+                                            <Path Data="M0,0 L9,6 L0,12 Z M9,0 L18,6 L9,12 Z" Fill="White" Stroke="White" StrokeThickness="1.2" StrokeLineJoin="Round"/>
+                                        </Viewbox>
+                                    </Button>
+                                </StackPanel>
+                            </Grid>
+
                             <!-- Sin música: reloj + volumen -->
                             <StackPanel x:Name="ClockPanel" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,0,0,0" Visibility="Collapsed">
                                 <TextBlock x:Name="ClockText" FontSize="34" FontWeight="SemiBold" HorizontalAlignment="Center"/>
@@ -506,6 +570,7 @@
                                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
                                     <Button x:Name="StyleAuroraButton" Style="{StaticResource TabButton}" Content="Aurora" Click="StyleAurora_Click"/>
                                     <Button x:Name="StyleNotchButton" Style="{StaticResource TabButton}" Content="Notch" Margin="4,0,0,0" Click="StyleNotch_Click"/>
+                                    <Button x:Name="StyleMinimalButton" Style="{StaticResource TabButton}" Content="Minimal" Margin="4,0,0,0" Click="StyleMinimal_Click"/>
                                 </StackPanel>
                             </Grid>
                             <TextBlock x:Name="StyleDesc" FontSize="11" Foreground="#73FFFFFF" Margin="0,-6,0,4" TextWrapping="Wrap"/>
