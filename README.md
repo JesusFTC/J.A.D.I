@@ -14,6 +14,8 @@ Una isla dinámica para Windows, con animaciones suaves estilo macOS.
   - **Aurora**: isla flotante con un brillo suave del color de la portada (intensidad regulable).
   - **Notch**: pegada al borde superior de la pantalla, como el notch de un Mac.
 - **Notificaciones**: muestra en la isla las de WhatsApp, Discord, Instagram, Telegram, navegadores… con la foto del remitente cuando viene. Clic para abrir la app (o el chat/sitio exacto si la notificación lo indica).
+- **Batería** en la píldora (en portátiles): verde cargando, roja con 20% o menos.
+- **Estilos** Aurora, Notch y Minimal (vista de reproducción al estilo iPhone, sin pestañas).
 - **Aviso de volumen** al cambiarlo con el teclado.
 - Se asoma unos segundos al cambiar de canción.
 - Se oculta en juegos y apps a pantalla completa (se puede desactivar en Ajustes).

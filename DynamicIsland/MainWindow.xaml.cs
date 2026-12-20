@@ -69,6 +69,8 @@ public partial class MainWindow : Window
     IntPtr _hwnd;
     bool _fsHidden;
     int _fsCounter;
+    DateTime _batteryAt;
+    bool _batteryShown;
     double _glowR, _glowG, _glowB, _glowOpacity = 0.4;
 
     bool IsNotch => Settings.Style == Settings.Notch;
@@ -270,8 +272,8 @@ public partial class MainWindow : Window
             ? (notch ? 300 : 280, notch ? 34 : 36)
             : (_mode, notch) switch
             {
-                (Mode.Idle, false) => (130, 32),
-                (Mode.Idle, true) => (190, 32),
+                (Mode.Idle, false) => (Battery.Has ? 150 : 130, 32),
+                (Mode.Idle, true) => (Battery.Has ? 210 : 190, 32),
                 (Mode.Audio, false) => (210, 36),
                 (Mode.Audio, true) => (240, 34),
                 (_, false) => (250, 36),
@@ -310,6 +312,14 @@ public partial class MainWindow : Window
         VolumeHud.Visibility = hud ? Visibility.Visible : Visibility.Collapsed;
         CompactMedia.Visibility = !hud && _mode != Mode.Idle ? Visibility.Visible : Visibility.Collapsed;
         CompactClock.Visibility = !hud && _mode == Mode.Idle ? Visibility.Visible : Visibility.Collapsed;
+        _batteryShown = !hud && Battery.Has;
+        CompactBattery.Visibility = _batteryShown ? Visibility.Visible : Visibility.Collapsed;
+        // En reposo: hora a la izquierda y batería a la derecha; con música, batería en el centro
+        bool idleBattery = _batteryShown && _mode == Mode.Idle;
+        CompactClock.HorizontalAlignment = idleBattery ? HorizontalAlignment.Left : HorizontalAlignment.Center;
+        CompactClock.Margin = new Thickness(idleBattery ? 16 : 0, 0, 0, 0);
+        CompactBattery.HorizontalAlignment = idleBattery ? HorizontalAlignment.Right : HorizontalAlignment.Center;
+        CompactBattery.Margin = new Thickness(0, 0, idleBattery ? 14 : 0, 0);
         EnsureRendering();
     }
 
@@ -1044,6 +1054,7 @@ public partial class MainWindow : Window
             if (_peak > 0.015f) _lastLoud = now;
         }
         CheckFullscreen();
+        if ((now - _batteryAt).TotalSeconds >= 15) UpdateBattery(now);
         SetMode(ComputeMode());
 
         if (_peekUntil != default && now >= _peekUntil)
@@ -1107,6 +1118,26 @@ public partial class MainWindow : Window
         ClockText.Text = time;
         var date = now.ToString("dddd, d 'de' MMMM", CultureInfo.CurrentCulture);
         DateText.Text = date.Length > 0 ? char.ToUpper(date[0]) + date[1..] : date;
+    }
+
+    void UpdateBattery(DateTime now)
+    {
+        _batteryAt = now;
+        bool had = Battery.Has;
+        Battery.Refresh();
+        if (Battery.Has != had) UpdateTargets();
+        if (!Battery.Has) return;
+
+        int pct = Battery.Percent;
+        BatteryText.Text = $"{pct}%";
+        int level = Math.Clamp((int)Math.Round(pct / 10.0), 0, 10);
+        BatteryGlyph.Text = level == 10 ? "\uE83F" : ((char)(0xE850 + level)).ToString();
+        var color = Battery.Charging ? ColorUtil.Hex("#34C759")
+            : pct <= 20 ? ColorUtil.Hex("#FF453A") : Color.FromArgb(0x99, 255, 255, 255);
+        var brush = new SolidColorBrush(color);
+        BatteryGlyph.Foreground = brush;
+        BatteryText.Foreground = Battery.Charging || pct <= 20 ? brush : new SolidColorBrush(Color.FromArgb(0x99, 255, 255, 255));
+        BatteryBolt.Visibility = Battery.Charging ? Visibility.Visible : Visibility.Collapsed;
     }
 
     bool BarsActive => _mode != Mode.Idle && (IsPlayingNow || !_barsSettled);

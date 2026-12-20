@@ -311,6 +311,16 @@
                         </StackPanel>
                     </Grid>
 
+                    <!-- Batería (portátiles) -->
+                    <StackPanel x:Name="CompactBattery" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                Visibility="Collapsed">
+                        <TextBlock x:Name="BatteryBolt" Text="&#xE945;" FontFamily="{StaticResource Icons}" FontSize="10" Foreground="#34C759"
+                                   VerticalAlignment="Center" Margin="0,0,3,0" Visibility="Collapsed"/>
+                        <TextBlock x:Name="BatteryText" FontSize="11.5" FontWeight="SemiBold" Foreground="#99FFFFFF" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="BatteryGlyph" FontFamily="{StaticResource Icons}" FontSize="16" Foreground="#99FFFFFF"
+                                   VerticalAlignment="Center" Margin="5,0,0,0"/>
+                    </StackPanel>
+
                     <!-- Reposo: hora discreta -->
                     <TextBlock x:Name="CompactClock" HorizontalAlignment="Center" VerticalAlignment="Center"
                                FontSize="12" FontWeight="SemiBold" Foreground="#8CFFFFFF" Visibility="Collapsed"/>
