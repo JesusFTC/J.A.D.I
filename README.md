@@ -1,0 +1,50 @@
+# J.A.D.I — Just Another Dynamic Island
+
+Una isla dinámica para Windows, con animaciones suaves estilo macOS.
+
+## Qué hace
+
+- **Detecta lo que suena**: Spotify, YouTube/navegadores, VLC, Reproductor multimedia… (usa las sesiones de medios de Windows). Si suena algo sin información (un juego, por ejemplo), muestra "Reproduciendo audio".
+- **Píldora compacta**: portada + ecualizador que sigue el audio real. Sin nada sonando, muestra la hora de forma discreta.
+- **Vista expandida** al pasar el ratón, con tres pestañas:
+  - **Música**: portada, título, artista, controles, barra de progreso (clic para saltar) y volumen.
+  - **Mezclador**: volumen general y por aplicación, como el mezclador de Windows.
+  - **Ajustes**: estilo, brillo, iniciar con Windows y salir.
+- **Estilos**:
+  - **Aurora**: isla flotante con un brillo suave del color de la portada (intensidad regulable).
+  - **Notch**: pegada al borde superior de la pantalla, como el notch de un Mac.
+- **Aviso de volumen** al cambiarlo con el teclado.
+- Se asoma unos segundos al cambiar de canción.
+- Arranca sola con Windows (se puede desactivar en Ajustes).
+
+## Instalar (portable)
+
+1. Descarga `JADI.exe` desde [Releases](../../releases/latest).
+2. Ponlo en una carpeta fija (por ejemplo `Documentos\JADI`) y ábrelo.
+
+No necesita instalar nada más: el `.exe` incluye .NET. Requiere Windows 10 (2004) o Windows 11.
+
+> La primera vez se registra para iniciar con Windows desde la ruta donde esté el `.exe`. Si lo mueves, ábrelo una vez desde la nueva ubicación.
+
+Clic derecho sobre la isla → **Ajustes** o **Salir**.
+
+## Compilar
+
+Requiere el SDK de .NET 10.
+
+```powershell
+dotnet run --project DynamicIsland
+```
+
+Versión portable (un solo `.exe`):
+
+```powershell
+dotnet publish DynamicIsland -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -o dist
+```
+
+## Cómo funciona
+
+- `MediaService.cs`: lee la sesión de medios activa (`Windows.Media.Control`), priorizando la que suena y Spotify.
+- `AudioService.cs`: pico de audio, volumen maestro y sesiones por app (Core Audio vía NAudio).
+- `Spring.cs`: animaciones con resortes amortiguados (interrumpibles, como en macOS).
+- `MainWindow.xaml(.cs)`: la isla, sus vistas y el bucle de animación.

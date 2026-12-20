@@ -1,0 +1,42 @@
+using Microsoft.Win32;
+
+namespace DynamicIsland;
+
+/// <summary>Preferencias guardadas en HKCU\Software\DynamicIsland.</summary>
+static class Settings
+{
+    const string Key = @"Software\DynamicIsland";
+
+    public const string Aurora = "Aurora";
+    public const string Notch = "Notch";
+
+    /// <summary>"Aurora" (isla flotante con brillo de color) o "Notch" (pegada al borde superior).</summary>
+    public static string Style { get; set; } = Aurora;
+
+    /// <summary>Intensidad del brillo de color, 0..100.</summary>
+    public static int Glow { get; set; } = 25;
+
+    public static void Load()
+    {
+        try
+        {
+            using var k = Registry.CurrentUser.OpenSubKey(Key);
+            if (k == null) return;
+            var style = k.GetValue("Style") as string;
+            if (style == Aurora || style == Notch) Style = style;
+            if (k.GetValue("Glow") is int g) Glow = Math.Clamp(g, 0, 100);
+        }
+        catch (Exception ex) { Log.Write(ex); }
+    }
+
+    public static void Save()
+    {
+        try
+        {
+            using var k = Registry.CurrentUser.CreateSubKey(Key);
+            k.SetValue("Style", Style);
+            k.SetValue("Glow", Glow, RegistryValueKind.DWord);
+        }
+        catch (Exception ex) { Log.Write(ex); }
+    }
+}

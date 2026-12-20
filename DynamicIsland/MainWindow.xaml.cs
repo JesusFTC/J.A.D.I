@@ -1,0 +1,957 @@
+﻿using System.Globalization;
+using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using Microsoft.Win32;
+using NAudio.CoreAudioApi;
+
+namespace DynamicIsland;
+
+public partial class MainWindow : Window
+{
+    enum Mode { Idle, Media, Audio }
+    enum Tab { Now, Mixer, Settings }
+
+    const double WinW = 640;
+    const double ExpandedW = 460;
+    const double NotchHidden = 40;   // parte de la isla que queda oculta sobre el borde en estilo Notch
+    const double MixerColW = 62;
+
+    // Resortes: tamaño con un pelín de rebote, el resto críticamente amortiguado
+    readonly Spring _w = new(40, 260, 24);
+    readonly Spring _h = new(12, 260, 24);
+    readonly Spring _r = new(6, 260, 32);
+    readonly Spring _e = new(0, 260, 32, 0.002);
+    readonly Spring _y = new(8, 220, 30);   // borde superior visible
+    readonly Spring _x = new(0, 220, 30);   // parte oculta (Notch)
+
+    readonly MediaService _media;
+    readonly AudioService _audio = new();
+    readonly DispatcherTimer _tick;
+    readonly DispatcherTimer _hoverTimer;
+    readonly Border[] _bars;
+    readonly double[] _barH = { 3, 3, 3, 3 };
+    readonly double[] _barFreq = { 7.1, 9.3, 5.7, 8.2 };
+    readonly double[] _barPhase = { 0, 1.7, 3.1, 4.4 };
+    readonly SolidColorBrush _accentBrush = new(Colors.White);
+    readonly RectangleGeometry _clip = new();
+    readonly DateTime _startedAt = DateTime.Now;
+    readonly Dictionary<uint, MixerRow> _rows = new();
+    readonly Dictionary<uint, (string name, ImageSource? icon)> _meta = new();
+
+    static readonly Geometry PlayGeo = Geometry.Parse("M1,0 L13,7 L1,14 Z");
+    static readonly Geometry PauseGeo = Geometry.Parse("M0,0 H4 V14 H0 Z M9,0 H13 V14 H9 Z");
+    static readonly Brush TabOnBg = Frozen(new SolidColorBrush(Color.FromArgb(0x2E, 255, 255, 255)));
+    static readonly Brush TabOnFg = Brushes.White;
+    static readonly Brush TabOffFg = Frozen(new SolidColorBrush(Color.FromArgb(0xA6, 255, 255, 255)));
+
+    Mode _mode = Mode.Idle;
+    Tab _tab = Tab.Now;
+    bool _hover, _hoverWanted, _rendering, _barsSettled = true, _hudActive, _uiUpdating;
+    DateTime _peekUntil, _hudUntil, _suppressHudUntil, _lastLoud = DateTime.MinValue, _mixerRefreshedAt;
+    TimeSpan _lastFrame;
+    double _level, _compactH = 32, _skipDt;
+    float _peak, _lastVol = -1;
+    bool _lastMuted;
+    MixerRow? _masterRow;
+    double _glowR, _glowG, _glowB, _glowOpacity = 0.4;
+
+    bool IsNotch => Settings.Style == Settings.Notch;
+
+    public MainWindow()
+    {
+        Settings.Load();
+        InitializeComponent();
+        Resources["AccentBrush"] = _accentBrush;
+
+        _bars = new[] { Bar0, Bar1, Bar2, Bar3 };
+        foreach (var b in _bars) b.Background = _accentBrush;
+        ProgressFill.Background = _accentBrush;
+        ContentRoot.Clip = _clip;
+        PlayIcon.Data = PlayGeo;
+
+        // Arrancar ya en la posición del estilo elegido
+        _y.Value = _y.Target = IsNotch ? 0 : 8;
+        _x.Value = _x.Target = IsNotch ? NotchHidden : 0;
+
+        _media = new MediaService(Dispatcher);
+        _media.StateChanged += OnMediaState;
+        _media.TrackChanged += OnTrackChanged;
+        _media.ArtChanged += OnArtChanged;
+
+        _tick = new DispatcherTimer(DispatcherPriority.Normal) { Interval = TimeSpan.FromMilliseconds(66) };
+        _tick.Tick += OnTick;
+
+        _hoverTimer = new DispatcherTimer();
+        _hoverTimer.Tick += (_, _) =>
+        {
+            _hoverTimer.Stop();
+            // No cerrar mientras se arrastra un slider
+            if (!_hoverWanted && Island.IsMouseCaptureWithin) { _hoverTimer.Start(); return; }
+            if (_hover == _hoverWanted) return;
+            _hover = _hoverWanted;
+            UpdateTargets();
+        };
+
+        SourceInitialized += (_, _) => MakeToolWindow();
+        Loaded += async (_, _) =>
+        {
+            PositionWindow();
+            AutoStart.EnsureOnFirstRun();
+            BuildContextMenu();
+            RefreshSettingsUi();
+            SetTab(Tab.Now, animate: false);
+            ApplyMode();
+            UpdateTargets();
+            _tick.Start();
+            try { await _media.StartAsync(); }
+            catch (Exception ex) { Log.Write(ex); }
+        };
+        Closed += (_, _) => _audio.Dispose();
+        SystemEvents.DisplaySettingsChanged += (_, _) => Dispatcher.InvokeAsync(PositionWindow);
+    }
+
+    static Brush Frozen(SolidColorBrush b) { b.Freeze(); return b; }
+
+    // ======================= Ventana =======================
+
+    void PositionWindow()
+    {
+        Left = (SystemParameters.PrimaryScreenWidth - Width) / 2;
+        Top = 0;
+    }
+
+    [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr hWnd, int index);
+    [DllImport("user32.dll")] static extern int SetWindowLong(IntPtr hWnd, int index, int value);
+
+    void MakeToolWindow()
+    {
+        // Sin Alt+Tab y sin robar el foco al hacer clic
+        const int GWL_EXSTYLE = -20, WS_EX_TOOLWINDOW = 0x80, WS_EX_NOACTIVATE = 0x08000000;
+        var hwnd = new WindowInteropHelper(this).Handle;
+        SetWindowLong(hwnd, GWL_EXSTYLE, GetWindowLong(hwnd, GWL_EXSTYLE) | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE);
+    }
+
+    void BuildContextMenu()
+    {
+        var menu = new ContextMenu();
+        var settings = new MenuItem { Header = "Ajustes" };
+        settings.Click += (_, _) => { _hover = _hoverWanted = true; SetTab(Tab.Settings); UpdateTargets(); };
+        var exit = new MenuItem { Header = "Salir" };
+        exit.Click += (_, _) => Application.Current.Shutdown();
+        menu.Items.Add(settings);
+        menu.Items.Add(new Separator());
+        menu.Items.Add(exit);
+        Island.ContextMenu = menu;
+    }
+
+    // ======================= Estado =======================
+
+    Mode ComputeMode()
+    {
+        if (_media.HasMedia) return Mode.Media;
+        if ((DateTime.Now - _lastLoud).TotalSeconds < 2.0) return Mode.Audio;
+        return Mode.Idle;
+    }
+
+    void SetMode(Mode m)
+    {
+        if (m == _mode) return;
+        _mode = m;
+        ApplyMode();
+        UpdateTargets();
+    }
+
+    void ApplyMode()
+    {
+        bool idle = _mode == Mode.Idle;
+        MediaPanel.Visibility = idle ? Visibility.Collapsed : Visibility.Visible;
+        ClockPanel.Visibility = idle ? Visibility.Visible : Visibility.Collapsed;
+
+        if (_mode == Mode.Audio)
+        {
+            TitleText.Text = "Reproduciendo audio";
+            ArtistText.Text = "Sonido del sistema";
+            AlbumText.Visibility = Visibility.Collapsed;
+            ControlsPanel.Visibility = Visibility.Collapsed;
+            VolumePanel.HorizontalAlignment = HorizontalAlignment.Left;
+            VolumePanel.Width = 220;
+            ProgressRow.Visibility = Visibility.Collapsed;
+            AppBadge.Visibility = Visibility.Collapsed;
+            AppNameText.Text = "";
+            BigGlyph.Text = CompactGlyph.Text = "\uE767";
+            SetArt(null);
+        }
+        else if (_mode == Mode.Media)
+        {
+            ControlsPanel.Visibility = Visibility.Visible;
+            VolumePanel.HorizontalAlignment = HorizontalAlignment.Right;
+            VolumePanel.Width = 150;
+            ProgressRow.Visibility = Visibility.Visible;
+            AppBadge.Visibility = Visibility.Visible;
+            BigGlyph.Text = CompactGlyph.Text = "\uE8D6";
+            RefreshMediaTexts();
+            SetArt(_media.Art);
+        }
+        UpdateClock();
+    }
+
+    (double w, double h) ExpandedSize() => _tab switch
+    {
+        Tab.Mixer => (ExpandedW, 238),
+        Tab.Settings => (ExpandedW, 228),
+        _ => _mode switch
+        {
+            Mode.Media => (ExpandedW, 190),
+            Mode.Audio => (ExpandedW, 160),
+            _ => (ExpandedW, 158),
+        },
+    };
+
+    void UpdateTargets()
+    {
+        var now = DateTime.Now;
+        bool expanded = _hover || now < _peekUntil;
+        bool hud = !expanded && now < _hudUntil;
+        bool notch = IsNotch;
+
+        (double w, double h) compact = hud
+            ? (notch ? 300 : 280, notch ? 34 : 36)
+            : (_mode, notch) switch
+            {
+                (Mode.Idle, false) => (130, 32),
+                (Mode.Idle, true) => (190, 32),
+                (Mode.Audio, false) => (210, 36),
+                (Mode.Audio, true) => (240, 34),
+                (_, false) => (250, 36),
+                (_, true) => (280, 34),
+            };
+        _compactH = compact.h;
+
+        double w, h, r;
+        if (expanded)
+        {
+            (w, h) = ExpandedSize();
+            r = notch ? 26 : 32;
+            ExpandedView.Height = h;
+        }
+        else
+        {
+            (w, h) = compact;
+            r = notch ? 12 : h / 2;
+        }
+
+        _w.Target = w;
+        _h.Target = h;
+        _r.Target = r;
+        _e.Target = expanded ? 1 : 0;
+        _y.Target = notch ? 0 : 8;
+        _x.Target = notch ? NotchHidden : 0;
+
+        _hudActive = hud;
+        VolumeHud.Visibility = hud ? Visibility.Visible : Visibility.Collapsed;
+        CompactMedia.Visibility = !hud && _mode != Mode.Idle ? Visibility.Visible : Visibility.Collapsed;
+        CompactClock.Visibility = !hud && _mode == Mode.Idle ? Visibility.Visible : Visibility.Collapsed;
+        EnsureRendering();
+    }
+
+    // ======================= Pestañas =======================
+
+    void SetTab(Tab tab, bool animate = true)
+    {
+        bool changed = tab != _tab;
+        _tab = tab;
+        NowPage.Visibility = tab == Tab.Now ? Visibility.Visible : Visibility.Collapsed;
+        MixerPage.Visibility = tab == Tab.Mixer ? Visibility.Visible : Visibility.Collapsed;
+        SettingsPage.Visibility = tab == Tab.Settings ? Visibility.Visible : Visibility.Collapsed;
+
+        StyleTab(TabNowButton, tab == Tab.Now);
+        StyleTab(TabMixerButton, tab == Tab.Mixer);
+        StyleTab(TabSettingsButton, tab == Tab.Settings);
+
+        if (tab == Tab.Mixer) RefreshMixer();
+        if (tab == Tab.Settings) RefreshSettingsUi();
+        if (tab == Tab.Now) { UpdateProgress(); UpdateClock(); }
+
+        if (changed && animate)
+        {
+            FrameworkElement page = tab switch { Tab.Mixer => MixerPage, Tab.Settings => SettingsPage, _ => NowPage };
+            page.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(260)) { EasingFunction = new CubicEase() });
+        }
+        if (changed) UpdateTargets();
+    }
+
+    static void StyleTab(Button b, bool on)
+    {
+        b.Background = on ? TabOnBg : Brushes.Transparent;
+        b.Foreground = on ? TabOnFg : TabOffFg;
+    }
+
+    void TabNow_Click(object sender, RoutedEventArgs e) => SetTab(Tab.Now);
+    void TabMixer_Click(object sender, RoutedEventArgs e) => SetTab(Tab.Mixer);
+    void TabSettings_Click(object sender, RoutedEventArgs e) => SetTab(_tab == Tab.Settings ? Tab.Now : Tab.Settings);
+
+    // ======================= Medios =======================
+
+    void OnMediaState()
+    {
+        SetMode(ComputeMode());
+        if (_mode == Mode.Media) RefreshMediaTexts();
+        EnsureRendering();
+    }
+
+    void OnTrackChanged()
+    {
+        // "Asomarse" unos segundos al cambiar de canción
+        if ((DateTime.Now - _startedAt).TotalSeconds < 3 || _hover) return;
+        SetTab(Tab.Now, animate: false);
+        _peekUntil = DateTime.Now.AddSeconds(3.2);
+        UpdateTargets();
+    }
+
+    void OnArtChanged()
+    {
+        if (_mode == Mode.Media) SetArt(_media.Art);
+        var target = _media.Art != null ? _media.Accent : Colors.White;
+        _accentBrush.BeginAnimation(SolidColorBrush.ColorProperty,
+            new ColorAnimation(target, TimeSpan.FromMilliseconds(500)) { EasingFunction = new CubicEase() });
+        EnsureRendering();
+    }
+
+    void SetArt(BitmapSource? art)
+    {
+        if (art == null)
+        {
+            BigArt.Background = null;
+            CompactArt.Background = null;
+            return;
+        }
+        BigArt.Background = new ImageBrush(art) { Stretch = Stretch.UniformToFill };
+        CompactArt.Background = new ImageBrush(art) { Stretch = Stretch.UniformToFill };
+        var fade = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(380)) { EasingFunction = new CubicEase() };
+        BigArt.BeginAnimation(OpacityProperty, fade);
+        CompactArt.BeginAnimation(OpacityProperty, fade);
+    }
+
+    void RefreshMediaTexts()
+    {
+        TitleText.Text = _media.Title;
+        ArtistText.Text = _media.Artist;
+        AlbumText.Text = _media.Album;
+        AlbumText.Visibility = string.IsNullOrWhiteSpace(_media.Album) ? Visibility.Collapsed : Visibility.Visible;
+        PlayIcon.Data = _media.IsPlaying ? PauseGeo : PlayGeo;
+        PrevButton.IsEnabled = _media.CanPrev;
+        NextButton.IsEnabled = _media.CanNext;
+        ProgressTrack.IsHitTestVisible = _media.CanSeek;
+
+        var (name, color, glyph) = AppInfo(_media.AppId);
+        AppNameText.Text = name;
+        AppBadge.Background = new SolidColorBrush(color);
+        AppBadgeGlyph.Text = glyph;
+    }
+
+    static (string name, Color color, string glyph) AppInfo(string aumid)
+    {
+        var id = aumid.ToLowerInvariant();
+        if (id.Contains("spotify")) return ("Spotify", ColorUtil.Hex("#1DB954"), "\uE8D6");
+        if (id.Contains("chrome")) return ("Chrome", ColorUtil.Hex("#4285F4"), "\uE774");
+        if (id.Contains("msedge")) return ("Edge", ColorUtil.Hex("#0F7BD8"), "\uE774");
+        if (id.Contains("firefox")) return ("Firefox", ColorUtil.Hex("#FF7139"), "\uE774");
+        if (id.Contains("opera")) return ("Opera", ColorUtil.Hex("#FF1B2D"), "\uE774");
+        if (id.Contains("brave")) return ("Brave", ColorUtil.Hex("#FB542B"), "\uE774");
+        if (id.Contains("zune")) return ("Multimedia", ColorUtil.Hex("#E81123"), "\uE8B2");
+        if (id.Contains("applemusic") || id.Contains("itunes")) return ("Apple Music", ColorUtil.Hex("#FA2D48"), "\uE8D6");
+        if (id.Contains("vlc")) return ("VLC", ColorUtil.Hex("#FF8800"), "\uE8B2");
+        if (id.Contains("discord")) return ("Discord", ColorUtil.Hex("#5865F2"), "\uE8BD");
+
+        var name = aumid;
+        int bang = name.LastIndexOf('!');
+        if (bang >= 0) name = name[(bang + 1)..];
+        if (name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) name = name[..^4];
+        if (name.Length > 12) name = name[..12];
+        return (name, ColorUtil.Hex("#3A3A3C"), "\uE8D6");
+    }
+
+    // ======================= Volumen =======================
+
+    static string VolGlyph(double v, bool muted) =>
+        muted || v <= 0.001 ? "\uE74F" : v < 0.34 ? "\uE993" : v < 0.67 ? "\uE994" : "\uE995";
+
+    IEnumerable<Slider> MasterSliders()
+    {
+        yield return MediaVolume;
+        yield return IdleVolume;
+        if (_masterRow != null) yield return _masterRow.Slider;
+    }
+
+    void SyncMaster(float v, bool muted)
+    {
+        _uiUpdating = true;
+        try
+        {
+            foreach (var s in MasterSliders())
+                if (!s.IsMouseCaptureWithin) s.Value = v;
+            var g = VolGlyph(v, muted);
+            MuteGlyph.Text = IdleMuteGlyph.Text = g;
+            if (_masterRow != null)
+            {
+                _masterRow.MuteGlyph.Text = g;
+                _masterRow.Percent.Text = $"{Math.Round(v * 100)}";
+            }
+        }
+        finally { _uiUpdating = false; }
+    }
+
+    void CheckVolume(DateTime now)
+    {
+        float v = _audio.MasterVolume;
+        if (v < 0) return;
+        bool m = _audio.Muted;
+        bool first = _lastVol < 0;
+        bool changed = !first && (Math.Abs(v - _lastVol) > 0.003f || m != _lastMuted);
+        _lastVol = v;
+        _lastMuted = m;
+
+        if (first || changed) SyncMaster(v, m);
+        // Aviso de volumen al cambiarlo con el teclado o desde Windows
+        if (changed && now > _suppressHudUntil && _e.Target == 0)
+        {
+            _hudUntil = now.AddSeconds(1.8);
+            UpdateTargets();
+        }
+        if (_hudActive)
+        {
+            HudGlyph.Text = VolGlyph(v, m);
+            HudFill.Width = (m ? 0 : v) * HudTrack.ActualWidth;
+            HudText.Text = m ? "" : $"{Math.Round(v * 100)}";
+        }
+    }
+
+    void SetMasterFromUi(double value)
+    {
+        var v = (float)value;
+        _suppressHudUntil = DateTime.Now.AddSeconds(1.5);
+        _audio.MasterVolume = v;
+        if (_audio.Muted && v > 0) _audio.Muted = false;
+        _lastVol = v;
+        _lastMuted = _audio.Muted;
+        SyncMaster(v, _lastMuted);
+    }
+
+    void MasterSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_uiUpdating || !IsLoaded) return;
+        SetMasterFromUi(e.NewValue);
+    }
+
+    void Mute_Click(object sender, RoutedEventArgs e) => ToggleMasterMute();
+
+    void ToggleMasterMute()
+    {
+        _suppressHudUntil = DateTime.Now.AddSeconds(1.5);
+        _audio.Muted = !_audio.Muted;
+        _lastMuted = _audio.Muted;
+        SyncMaster(_audio.MasterVolume, _lastMuted);
+    }
+
+    void Slider_Wheel(object sender, MouseWheelEventArgs e)
+    {
+        if (sender is not Slider s) return;
+        s.Value = Math.Clamp(s.Value + Math.Sign(e.Delta) * 0.04, 0, 1);
+        e.Handled = true;
+    }
+
+    // ======================= Mezclador =======================
+
+    sealed class MixerRow
+    {
+        public required Grid Root;
+        public required Slider Slider;
+        public required Border Peak;
+        public required TextBlock Name;
+        public required TextBlock Percent;
+        public required TextBlock MuteGlyph;
+        public List<AudioSessionControl> Sessions = new();
+    }
+
+    MixerRow CreateRow(string name, ImageSource? icon, string glyph, bool master)
+    {
+        // Columna vertical por app, como el mezclador clásico de Windows
+        var icons = (FontFamily)FindResource("Icons");
+        var root = new Grid { Width = MixerColW, Margin = new Thickness(1, 0, 1, 0) };
+        for (int i = 0; i < 5; i++) root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        root.RowDefinitions[2].Height = new GridLength(1, GridUnitType.Star);
+
+        FrameworkElement iconEl = icon != null
+            ? new Image { Source = icon, Width = 24, Height = 24 }
+            : new TextBlock { Text = glyph, FontFamily = icons, FontSize = 18, Foreground = Brushes.White, Height = 24 };
+        iconEl.HorizontalAlignment = HorizontalAlignment.Center;
+        iconEl.Margin = new Thickness(0, 6, 0, 0);
+        iconEl.ToolTip = name;
+        root.Children.Add(iconEl);
+
+        var nameTb = new TextBlock
+        {
+            Text = name, FontSize = 10.5, FontWeight = master ? FontWeights.SemiBold : FontWeights.Normal,
+            Foreground = new SolidColorBrush(Color.FromArgb(0xB3, 255, 255, 255)),
+            TextTrimming = TextTrimming.CharacterEllipsis, TextAlignment = TextAlignment.Center,
+            Margin = new Thickness(2, 4, 2, 6), ToolTip = name,
+        };
+        Grid.SetRow(nameTb, 1);
+        root.Children.Add(nameTb);
+
+        var center = new Grid { HorizontalAlignment = HorizontalAlignment.Center };
+        Grid.SetRow(center, 2);
+        var slider = new Slider
+        {
+            Style = (Style)FindResource("IslandSliderV"), Orientation = Orientation.Vertical,
+            HorizontalAlignment = HorizontalAlignment.Center,
+        };
+        var peak = new Border
+        {
+            Width = 2, Height = 0, CornerRadius = new CornerRadius(1),
+            Background = new SolidColorBrush(Color.FromArgb(0x66, 255, 255, 255)),
+            HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom,
+            Margin = new Thickness(0, 0, -6, 8), IsHitTestVisible = false,
+        };
+        center.Children.Add(slider);
+        center.Children.Add(peak);
+        root.Children.Add(center);
+
+        var percent = new TextBlock
+        {
+            FontSize = 10.5, Foreground = new SolidColorBrush(Color.FromArgb(0x80, 255, 255, 255)),
+            HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 4, 0, 0),
+        };
+        Grid.SetRow(percent, 3);
+        root.Children.Add(percent);
+
+        var muteGlyph = new TextBlock { Text = "\uE995", FontFamily = icons, FontSize = 14, Foreground = Brushes.White };
+        var mute = new Button
+        {
+            Style = (Style)FindResource("CtrlButton"), Width = 30, Height = 30, Content = muteGlyph,
+            HorizontalAlignment = HorizontalAlignment.Center,
+        };
+        Grid.SetRow(mute, 4);
+        root.Children.Add(mute);
+
+        var row = new MixerRow { Root = root, Slider = slider, Peak = peak, Name = nameTb, Percent = percent, MuteGlyph = muteGlyph };
+
+        if (master)
+        {
+            slider.ValueChanged += MasterSlider_ValueChanged;
+            slider.PreviewMouseWheel += Slider_Wheel;
+            mute.Click += Mute_Click;
+        }
+        else
+        {
+            slider.ValueChanged += (_, e) =>
+            {
+                if (_uiUpdating) return;
+                foreach (var s in row.Sessions)
+                    try { s.SimpleAudioVolume.Volume = (float)e.NewValue; } catch { }
+                row.Percent.Text = $"{Math.Round(e.NewValue * 100)}";
+                row.MuteGlyph.Text = VolGlyph(e.NewValue, false);
+            };
+            mute.Click += (_, _) =>
+            {
+                try
+                {
+                    bool m = !row.Sessions[0].SimpleAudioVolume.Mute;
+                    foreach (var s in row.Sessions) s.SimpleAudioVolume.Mute = m;
+                    UpdateMixerValues();
+                }
+                catch { }
+            };
+        }
+        return row;
+    }
+
+    void RefreshMixer()
+    {
+        _mixerRefreshedAt = DateTime.Now;
+
+        if (_masterRow == null)
+        {
+            _masterRow = CreateRow(_audio.DeviceName, null, "\uE767", true);
+            MasterHost.Child = _masterRow.Root;
+            SyncMaster(Math.Max(0, _audio.MasterVolume), _audio.Muted);
+        }
+        else _masterRow.Name.Text = _audio.DeviceName;
+
+        var groups = new Dictionary<uint, List<AudioSessionControl>>();
+        foreach (var s in _audio.GetSessions())
+        {
+            uint pid;
+            try { pid = s.IsSystemSoundsSession ? 0 : s.GetProcessID; }
+            catch { continue; }
+            if (pid != 0 && pid == (uint)Environment.ProcessId) continue;
+            if (!groups.TryGetValue(pid, out var list)) groups[pid] = list = new();
+            list.Add(s);
+        }
+
+        foreach (var pid in _rows.Keys.Where(k => !groups.ContainsKey(k)).ToList())
+        {
+            MixerList.Children.Remove(_rows[pid].Root);
+            _rows.Remove(pid);
+        }
+
+        foreach (var (pid, list) in groups)
+        {
+            if (!_rows.TryGetValue(pid, out var row))
+            {
+                var (name, icon) = Describe(pid, list[0]);
+                row = CreateRow(name, icon, pid == 0 ? "\uE7F5" : "\uE8D6", false);
+                _rows[pid] = row;
+                MixerList.Children.Add(row.Root);
+            }
+            row.Sessions = list;
+        }
+
+        // Sonidos del sistema siempre al final
+        if (_rows.TryGetValue(0, out var sys) && MixerList.Children.IndexOf(sys.Root) != MixerList.Children.Count - 1)
+        {
+            MixerList.Children.Remove(sys.Root);
+            MixerList.Children.Add(sys.Root);
+        }
+
+        UpdateMixerValues();
+        if (_tab == Tab.Mixer && _e.Target > 0)
+        {
+            var (_, h) = ExpandedSize();
+            if (Math.Abs(h - _h.Target) > 0.5) UpdateTargets();
+        }
+    }
+
+    void MixerScroll_Wheel(object sender, MouseWheelEventArgs e)
+    {
+        MixerScroll.ScrollToHorizontalOffset(MixerScroll.HorizontalOffset - e.Delta * 0.5);
+        e.Handled = true;
+    }
+
+    (string name, ImageSource? icon) Describe(uint pid, AudioSessionControl s)
+    {
+        if (pid == 0) return ("Sonidos del sistema", null);
+        if (_meta.TryGetValue(pid, out var m)) return m;
+        string? display = null;
+        try { display = s.DisplayName; } catch { }
+        return _meta[pid] = ProcessInfo.Describe(pid, display);
+    }
+
+    void UpdateMixerValues()
+    {
+        _uiUpdating = true;
+        try
+        {
+            if (_masterRow != null)
+            {
+                float pk = _audio.Peak();
+                _masterRow.Peak.Height = Math.Max(0, _masterRow.Slider.ActualHeight - 16) * pk;
+            }
+            foreach (var row in _rows.Values)
+            {
+                try
+                {
+                    var sv = row.Sessions[0].SimpleAudioVolume;
+                    float v = sv.Volume;
+                    bool m = sv.Mute;
+                    float pk = 0;
+                    foreach (var s in row.Sessions)
+                        pk = Math.Max(pk, s.AudioMeterInformation.MasterPeakValue);
+                    if (!row.Slider.IsMouseCaptureWithin) row.Slider.Value = v;
+                    row.MuteGlyph.Text = VolGlyph(v, m);
+                    row.Percent.Text = $"{Math.Round(v * 100)}";
+                    row.Peak.Height = Math.Max(0, row.Slider.ActualHeight - 16) * pk * (m ? 0 : 1);
+                }
+                catch { }
+            }
+        }
+        finally { _uiUpdating = false; }
+    }
+
+    // ======================= Ajustes =======================
+
+    void RefreshSettingsUi()
+    {
+        _uiUpdating = true;
+        try
+        {
+            bool notch = IsNotch;
+            StyleTab(StyleAuroraButton, !notch);
+            StyleTab(StyleNotchButton, notch);
+            StyleDesc.Text = notch
+                ? "Notch: pegada al borde superior de la pantalla, como el notch de un Mac."
+                : "Aurora: isla flotante con un brillo suave del color de la portada.";
+            GlowSlider.Value = Settings.Glow / 100.0;
+            GlowText.Text = Settings.Glow == 0 ? "No" : $"{Settings.Glow}%";
+            AutoStartToggle.IsChecked = AutoStart.IsEnabled;
+        }
+        finally { _uiUpdating = false; }
+    }
+
+    void SetStyle(string style)
+    {
+        Settings.Style = style;
+        Settings.Save();
+        RefreshSettingsUi();
+        UpdateTargets();
+    }
+
+    void StyleAurora_Click(object sender, RoutedEventArgs e) => SetStyle(Settings.Aurora);
+    void StyleNotch_Click(object sender, RoutedEventArgs e) => SetStyle(Settings.Notch);
+
+    void GlowSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_uiUpdating || !IsLoaded) return;
+        Settings.Glow = (int)Math.Round(e.NewValue * 100);
+        GlowText.Text = Settings.Glow == 0 ? "No" : $"{Settings.Glow}%";
+        Settings.Save();
+        EnsureRendering();
+    }
+
+    void AutoStartToggle_Click(object sender, RoutedEventArgs e)
+    {
+        try { AutoStart.Set(AutoStartToggle.IsChecked == true); }
+        catch (Exception ex) { Log.Write(ex); }
+        AutoStartToggle.IsChecked = AutoStart.IsEnabled;
+    }
+
+    void Exit_Click(object sender, RoutedEventArgs e) => Application.Current.Shutdown();
+
+    // ======================= Interacción =======================
+
+    void Island_MouseEnter(object sender, MouseEventArgs e)
+    {
+        _hoverWanted = true;
+        _hoverTimer.Interval = TimeSpan.FromMilliseconds(90);
+        _hoverTimer.Stop(); _hoverTimer.Start();
+    }
+
+    void Island_MouseLeave(object sender, MouseEventArgs e)
+    {
+        _hoverWanted = false;
+        _hoverTimer.Interval = TimeSpan.FromMilliseconds(420);
+        _hoverTimer.Stop(); _hoverTimer.Start();
+    }
+
+    void Play_Click(object sender, RoutedEventArgs e)
+    {
+        // Respuesta inmediata; el sistema lo confirmará después
+        PlayIcon.Data = PlayIcon.Data == PauseGeo ? PlayGeo : PauseGeo;
+        _media.TogglePlayPause();
+    }
+
+    void Prev_Click(object sender, RoutedEventArgs e) => _media.Previous();
+    void Next_Click(object sender, RoutedEventArgs e) => _media.Next();
+
+    void ProgressTrack_MouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (ProgressTrack.ActualWidth <= 0) return;
+        _media.Seek(e.GetPosition(ProgressTrack).X / ProgressTrack.ActualWidth);
+        UpdateProgress();
+    }
+
+    // ======================= Bucle =======================
+
+    void OnTick(object? sender, EventArgs e)
+    {
+        var now = DateTime.Now;
+        if (!_rendering)
+        {
+            _peak = _audio.Peak();
+            if (_peak > 0.015f) _lastLoud = now;
+        }
+        SetMode(ComputeMode());
+
+        if (_peekUntil != default && now >= _peekUntil)
+        {
+            _peekUntil = default;
+            UpdateTargets();
+        }
+
+        CheckVolume(now);
+        if (_hudUntil != default && now >= _hudUntil)
+        {
+            _hudUntil = default;
+            UpdateTargets();
+        }
+
+        UpdateClock();
+        if (_e.Target > 0)
+        {
+            if (_tab == Tab.Now) UpdateProgress();
+            if (_tab == Tab.Mixer)
+            {
+                if ((now - _mixerRefreshedAt).TotalSeconds > 1) RefreshMixer();
+                else UpdateMixerValues();
+            }
+        }
+        EnsureRendering();
+    }
+
+    void UpdateProgress()
+    {
+        if (_mode != Mode.Media) return;
+        var dur = _media.Duration;
+        var pos = _media.Position;
+        bool has = dur.TotalSeconds >= 1;
+        ProgressRow.Visibility = has ? Visibility.Visible : Visibility.Hidden;
+        if (!has) return;
+        ProgressFill.Width = Math.Max(5, ProgressTrack.ActualWidth * (pos.TotalSeconds / dur.TotalSeconds));
+        PosText.Text = Fmt(pos);
+        DurText.Text = "-" + Fmt(dur - pos);
+    }
+
+    static string Fmt(TimeSpan t) =>
+        t.TotalHours >= 1 ? t.ToString(@"h\:mm\:ss") : $"{(int)t.TotalMinutes}:{t.Seconds:00}";
+
+    void UpdateClock()
+    {
+        if (_mode != Mode.Idle) return;
+        var now = DateTime.Now;
+        var time = now.ToString("HH:mm");
+        CompactClock.Text = time;
+        ClockText.Text = time;
+        var date = now.ToString("dddd, d 'de' MMMM", CultureInfo.CurrentCulture);
+        DateText.Text = date.Length > 0 ? char.ToUpper(date[0]) + date[1..] : date;
+    }
+
+    bool BarsActive => _mode != Mode.Idle && (IsPlayingNow || !_barsSettled);
+    bool IsPlayingNow => _mode == Mode.Audio || (_mode == Mode.Media && _media.IsPlaying);
+
+    bool ColorGlow => _mode == Mode.Media && _media.IsPlaying && _media.Art != null && Settings.Glow > 0;
+    Color GlowTargetColor => ColorGlow ? _media.Accent : Colors.Black;
+    double GlowTargetOpacity => ColorGlow ? 0.08 + 0.5 * Settings.Glow / 100.0 : (IsNotch ? 0.3 : 0.4);
+
+    bool GlowSettled =>
+        Math.Abs(_glowOpacity - GlowTargetOpacity) < 0.005 &&
+        Math.Abs(_glowR - GlowTargetColor.R) + Math.Abs(_glowG - GlowTargetColor.G) + Math.Abs(_glowB - GlowTargetColor.B) < 1.5;
+
+    bool SpringsSettled => _w.Settled && _h.Settled && _r.Settled && _e.Settled && _y.Settled && _x.Settled;
+    bool NeedFrames => !SpringsSettled || BarsActive || !GlowSettled;
+
+    void EnsureRendering()
+    {
+        if (_rendering || !NeedFrames) return;
+        _rendering = true;
+        _lastFrame = TimeSpan.Zero;
+        CompositionTarget.Rendering += OnFrame;
+    }
+
+    void OnFrame(object? sender, EventArgs e)
+    {
+        var rt = ((RenderingEventArgs)e).RenderingTime;
+        if (rt == _lastFrame) return;
+        double dt = _lastFrame == TimeSpan.Zero ? 1 / 60.0 : (rt - _lastFrame).TotalSeconds;
+        _lastFrame = rt;
+        dt = Math.Clamp(dt, 0.001, 1 / 20.0);
+
+        // Si solo se mueve el ecualizador, basta con ~30 fps (menos CPU/GPU)
+        if (SpringsSettled && GlowSettled)
+        {
+            _skipDt += dt;
+            if (_skipDt < 1 / 32.0) return;
+            dt = Math.Min(_skipDt, 1 / 20.0);
+        }
+        _skipDt = 0;
+
+        _w.Step(dt); _h.Step(dt); _r.Step(dt); _e.Step(dt); _y.Step(dt); _x.Step(dt);
+        ApplyLayout();
+        UpdateBars(dt);
+        UpdateGlow(dt);
+
+        // Al terminar de cerrarse, volver a la pestaña Música
+        if (_e.Target == 0 && _e.Value < 0.05 && _tab != Tab.Now) SetTab(Tab.Now, animate: false);
+
+        if (!NeedFrames)
+        {
+            CompositionTarget.Rendering -= OnFrame;
+            _rendering = false;
+        }
+    }
+
+    void ApplyLayout()
+    {
+        double w = Math.Max(20, _w.Value);
+        double h = Math.Max(10, _h.Value);
+        double x = Math.Max(0, _x.Value);
+        double total = h + x;
+        double r = Math.Clamp(_r.Value, 0, total / 2);
+        double e = Math.Clamp(_e.Value, 0, 1);
+
+        Island.Width = w;
+        Island.Height = total;
+        Canvas.SetLeft(Island, (WinW - w) / 2);
+        Canvas.SetTop(Island, _y.Value - x);
+        var cr = new CornerRadius(r);
+        IslandBg.CornerRadius = cr;
+        IslandStroke.CornerRadius = cr;
+        _clip.Rect = new Rect(0, 0, w, total);
+        _clip.RadiusX = r;
+        _clip.RadiusY = r;
+
+        // Compacta: se desvanece rápido y sus elementos se separan hacia los lados al crecer
+        double co = Math.Clamp(1 - e * 2.6, 0, 1);
+        Canvas.SetTop(CompactView, x);
+        CompactView.Width = w;
+        CompactView.Height = Math.Min(h, _compactH);
+        CompactView.Opacity = co;
+        CompactView.Visibility = co < 0.01 ? Visibility.Hidden : Visibility.Visible;
+
+        // Expandida: aparece cuando ya hay espacio, con una ligera escala
+        double eo = Math.Clamp((e - 0.3) / 0.7, 0, 1);
+        Canvas.SetLeft(ExpandedView, (w - ExpandedW) / 2);
+        Canvas.SetTop(ExpandedView, x);
+        ExpandedView.Opacity = eo;
+        ExpandedScale.ScaleX = ExpandedScale.ScaleY = 0.9 + 0.1 * e;
+        ExpandedView.Visibility = eo < 0.01 ? Visibility.Hidden : Visibility.Visible;
+    }
+
+    void UpdateBars(double dt)
+    {
+        bool playing = IsPlayingNow;
+        if (playing || !_barsSettled)
+        {
+            _peak = _audio.Peak();
+            if (_peak > 0.015f) _lastLoud = DateTime.Now;
+        }
+
+        double raw = playing ? Math.Clamp(Math.Sqrt(_peak) * 1.25, 0, 1) : 0;
+        if (playing && _peak < 0.002) raw = 0.25; // sonando pero el medidor no da señal (silencio/mute)
+        _level += (raw - _level) * (1 - Math.Exp(-dt * 12));
+
+        double t = (DateTime.Now - _startedAt).TotalSeconds;
+        bool settled = true;
+        for (int i = 0; i < 4; i++)
+        {
+            double wobble = 0.5 + 0.5 * Math.Abs(Math.Sin(t * _barFreq[i] + _barPhase[i]));
+            double target = playing ? Math.Max(4, 3 + 14 * _level * wobble) : 3;
+            _barH[i] += (target - _barH[i]) * (1 - Math.Exp(-dt * 22));
+            if (Math.Abs(_barH[i] - 3) > 0.1) settled = false;
+            _bars[i].Height = _barH[i];
+        }
+        _barsSettled = !playing && settled;
+    }
+
+    void UpdateGlow(double dt)
+    {
+        if (GlowSettled && Glow.Opacity == _glowOpacity) return; // no tocar el efecto si no cambia
+        double k = 1 - Math.Exp(-dt * 5);
+        var target = GlowTargetColor;
+        _glowR += (target.R - _glowR) * k;
+        _glowG += (target.G - _glowG) * k;
+        _glowB += (target.B - _glowB) * k;
+        _glowOpacity += (GlowTargetOpacity - _glowOpacity) * k;
+        if (GlowSettled) { _glowR = target.R; _glowG = target.G; _glowB = target.B; _glowOpacity = GlowTargetOpacity; }
+        Glow.Color = Color.FromRgb((byte)Math.Round(_glowR), (byte)Math.Round(_glowG), (byte)Math.Round(_glowB));
+        Glow.Opacity = _glowOpacity;
+        Glow.BlurRadius = ColorGlow ? 14 + 18 * Settings.Glow / 100.0 : 24;
+    }
+}

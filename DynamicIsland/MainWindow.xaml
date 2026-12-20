@@ -1,0 +1,500 @@
+<Window x:Class="DynamicIsland.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Dynamic Island" Width="640" Height="380"
+        WindowStyle="None" AllowsTransparency="True" Background="{x:Null}"
+        ResizeMode="NoResize" Topmost="True" ShowInTaskbar="False" ShowActivated="False"
+        FontFamily="Segoe UI Variable Display, Segoe UI" Foreground="White"
+        UseLayoutRounding="False">
+
+    <Window.Resources>
+        <FontFamily x:Key="Icons">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
+
+        <!-- Botón redondo con resaltado al pasar y "rebote" al pulsar -->
+        <Style x:Key="CtrlButton" TargetType="Button">
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Grid Background="Transparent" RenderTransformOrigin="0.5,0.5">
+                            <Grid.RenderTransform>
+                                <ScaleTransform x:Name="sc"/>
+                            </Grid.RenderTransform>
+                            <Ellipse x:Name="hl" Fill="White" Opacity="0"/>
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Trigger.EnterActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="hl" Storyboard.TargetProperty="Opacity" To="0.12" Duration="0:0:0.18"/>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.EnterActions>
+                                <Trigger.ExitActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="hl" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.25"/>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.ExitActions>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Trigger.EnterActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="sc" Storyboard.TargetProperty="ScaleX" To="0.82" Duration="0:0:0.1"/>
+                                            <DoubleAnimation Storyboard.TargetName="sc" Storyboard.TargetProperty="ScaleY" To="0.82" Duration="0:0:0.1"/>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.EnterActions>
+                                <Trigger.ExitActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="sc" Storyboard.TargetProperty="ScaleX" To="1" Duration="0:0:0.35">
+                                                <DoubleAnimation.EasingFunction><BackEase Amplitude="0.5" EasingMode="EaseOut"/></DoubleAnimation.EasingFunction>
+                                            </DoubleAnimation>
+                                            <DoubleAnimation Storyboard.TargetName="sc" Storyboard.TargetProperty="ScaleY" To="1" Duration="0:0:0.35">
+                                                <DoubleAnimation.EasingFunction><BackEase Amplitude="0.5" EasingMode="EaseOut"/></DoubleAnimation.EasingFunction>
+                                            </DoubleAnimation>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.ExitActions>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.3"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Pestaña / botón tipo píldora -->
+        <Style x:Key="TabButton" TargetType="Button">
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Foreground" Value="#A6FFFFFF"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Padding" Value="12,0"/>
+            <Setter Property="Height" Value="28"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Grid>
+                            <Border Background="{TemplateBinding Background}" CornerRadius="14"/>
+                            <Border x:Name="hl" Background="White" CornerRadius="14" Opacity="0"/>
+                            <ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="hl" Property="Opacity" Value="0.08"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="hl" Property="Opacity" Value="0.16"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Slider fino estilo macOS -->
+        <Style x:Key="SliderFill" TargetType="RepeatButton">
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="IsTabStop" Value="False"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RepeatButton">
+                        <Grid Background="Transparent">
+                            <Border Height="5" CornerRadius="2.5,0,0,2.5" Background="{DynamicResource AccentBrush}"/>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="SliderRest" TargetType="RepeatButton">
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="IsTabStop" Value="False"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RepeatButton">
+                        <Grid Background="Transparent">
+                            <Border Height="5" CornerRadius="0,2.5,2.5,0" Background="#33FFFFFF"/>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="SliderThumb" TargetType="Thumb">
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Thumb">
+                        <Grid Width="16" Height="16" Background="Transparent">
+                            <Ellipse x:Name="knob" Width="11" Height="11" Fill="White"/>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="knob" Property="Width" Value="14"/>
+                                <Setter TargetName="knob" Property="Height" Value="14"/>
+                            </Trigger>
+                            <Trigger Property="IsDragging" Value="True">
+                                <Setter TargetName="knob" Property="Width" Value="14"/>
+                                <Setter TargetName="knob" Property="Height" Value="14"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="IslandSlider" TargetType="Slider">
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="Minimum" Value="0"/>
+            <Setter Property="Maximum" Value="1"/>
+            <Setter Property="SmallChange" Value="0.02"/>
+            <Setter Property="LargeChange" Value="0.1"/>
+            <Setter Property="IsMoveToPointEnabled" Value="True"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Slider">
+                        <Grid Height="18" Background="Transparent">
+                            <Track x:Name="PART_Track">
+                                <Track.DecreaseRepeatButton>
+                                    <RepeatButton Style="{StaticResource SliderFill}" Command="{x:Static Slider.DecreaseLarge}"/>
+                                </Track.DecreaseRepeatButton>
+                                <Track.IncreaseRepeatButton>
+                                    <RepeatButton Style="{StaticResource SliderRest}" Command="{x:Static Slider.IncreaseLarge}"/>
+                                </Track.IncreaseRepeatButton>
+                                <Track.Thumb>
+                                    <Thumb Style="{StaticResource SliderThumb}"/>
+                                </Track.Thumb>
+                            </Track>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Variante vertical (volumen en la pestaña Música) -->
+        <Style x:Key="SliderFillV" TargetType="RepeatButton">
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="IsTabStop" Value="False"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RepeatButton">
+                        <Grid Background="Transparent">
+                            <Border Width="5" CornerRadius="0,0,2.5,2.5" Background="{DynamicResource AccentBrush}"/>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="SliderRestV" TargetType="RepeatButton">
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="IsTabStop" Value="False"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RepeatButton">
+                        <Grid Background="Transparent">
+                            <Border Width="5" CornerRadius="2.5,2.5,0,0" Background="#33FFFFFF"/>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="IslandSliderV" TargetType="Slider">
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="Minimum" Value="0"/>
+            <Setter Property="Maximum" Value="1"/>
+            <Setter Property="IsMoveToPointEnabled" Value="True"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Slider">
+                        <Grid Width="18" Background="Transparent">
+                            <Track x:Name="PART_Track" Orientation="Vertical" IsDirectionReversed="False">
+                                <Track.DecreaseRepeatButton>
+                                    <RepeatButton Style="{StaticResource SliderFillV}" Command="{x:Static Slider.DecreaseLarge}"/>
+                                </Track.DecreaseRepeatButton>
+                                <Track.IncreaseRepeatButton>
+                                    <RepeatButton Style="{StaticResource SliderRestV}" Command="{x:Static Slider.IncreaseLarge}"/>
+                                </Track.IncreaseRepeatButton>
+                                <Track.Thumb>
+                                    <Thumb Style="{StaticResource SliderThumb}"/>
+                                </Track.Thumb>
+                            </Track>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Interruptor tipo iOS -->
+        <Style x:Key="ToggleSwitch" TargetType="ToggleButton">
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ToggleButton">
+                        <Grid Width="40" Height="22" Background="Transparent">
+                            <Border x:Name="track" CornerRadius="11" Background="#3DFFFFFF"/>
+                            <Ellipse Width="18" Height="18" Fill="White" HorizontalAlignment="Left" Margin="2,0,0,0">
+                                <Ellipse.RenderTransform>
+                                    <TranslateTransform x:Name="tt"/>
+                                </Ellipse.RenderTransform>
+                            </Ellipse>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="track" Property="Background" Value="#34C759"/>
+                                <Trigger.EnterActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="tt" Storyboard.TargetProperty="X" To="18" Duration="0:0:0.25">
+                                                <DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction>
+                                            </DoubleAnimation>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.EnterActions>
+                                <Trigger.ExitActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="tt" Storyboard.TargetProperty="X" To="0" Duration="0:0:0.25">
+                                                <DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction>
+                                            </DoubleAnimation>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.ExitActions>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <Canvas>
+        <Grid x:Name="Island" Background="Transparent"
+              MouseEnter="Island_MouseEnter" MouseLeave="Island_MouseLeave">
+
+            <Border x:Name="IslandBg" Background="#FF000000">
+                <Border.Effect>
+                    <DropShadowEffect x:Name="Glow" BlurRadius="24" ShadowDepth="0" Opacity="0.4" Color="Black" RenderingBias="Performance"/>
+                </Border.Effect>
+            </Border>
+
+            <Canvas x:Name="ContentRoot">
+
+                <!-- ===== Vista compacta ===== -->
+                <Grid x:Name="CompactView" Height="36">
+                    <!-- Música: portada + ecualizador -->
+                    <Grid x:Name="CompactMedia">
+                        <Grid Width="24" Height="24" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="7,0,0,0">
+                            <Border CornerRadius="7" Background="#22FFFFFF">
+                                <TextBlock x:Name="CompactGlyph" Text="&#xE8D6;" FontFamily="{StaticResource Icons}"
+                                           FontSize="12" Foreground="#CCFFFFFF" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                            <Border x:Name="CompactArt" CornerRadius="7"/>
+                        </Grid>
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,13,0" Height="18">
+                            <Border x:Name="Bar0" Width="3" Height="3" CornerRadius="1.5" Margin="1.5,0" VerticalAlignment="Center"/>
+                            <Border x:Name="Bar1" Width="3" Height="3" CornerRadius="1.5" Margin="1.5,0" VerticalAlignment="Center"/>
+                            <Border x:Name="Bar2" Width="3" Height="3" CornerRadius="1.5" Margin="1.5,0" VerticalAlignment="Center"/>
+                            <Border x:Name="Bar3" Width="3" Height="3" CornerRadius="1.5" Margin="1.5,0" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Grid>
+
+                    <!-- Reposo: hora discreta -->
+                    <TextBlock x:Name="CompactClock" HorizontalAlignment="Center" VerticalAlignment="Center"
+                               FontSize="12" FontWeight="SemiBold" Foreground="#8CFFFFFF" Visibility="Collapsed"/>
+
+                    <!-- Aviso de volumen -->
+                    <Grid x:Name="VolumeHud" Visibility="Collapsed" Margin="14,0,14,0">
+                        <TextBlock x:Name="HudGlyph" Text="&#xE995;" FontFamily="{StaticResource Icons}" FontSize="14"
+                                   HorizontalAlignment="Left" VerticalAlignment="Center"/>
+                        <Grid x:Name="HudTrack" Height="5" VerticalAlignment="Center" Margin="28,0,34,0">
+                            <Border CornerRadius="2.5" Background="#33FFFFFF"/>
+                            <Border x:Name="HudFill" CornerRadius="2.5" HorizontalAlignment="Left" Width="0" Background="White"/>
+                        </Grid>
+                        <TextBlock x:Name="HudText" HorizontalAlignment="Right" VerticalAlignment="Center" FontSize="12"
+                                   FontWeight="SemiBold" Foreground="#B3FFFFFF"/>
+                    </Grid>
+                </Grid>
+
+                <!-- ===== Vista expandida ===== -->
+                <Grid x:Name="ExpandedView" Width="460" Height="206" RenderTransformOrigin="0.5,0" Visibility="Hidden">
+                    <Grid.RenderTransform><ScaleTransform x:Name="ExpandedScale"/></Grid.RenderTransform>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="42"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+
+                    <!-- Cabecera con pestañas -->
+                    <Grid Margin="14,12,12,0" Height="28" VerticalAlignment="Top">
+                        <StackPanel Orientation="Horizontal">
+                            <Button x:Name="TabNowButton" Style="{StaticResource TabButton}" Click="TabNow_Click">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="&#xE8D6;" FontFamily="{StaticResource Icons}" FontSize="12" VerticalAlignment="Center" Margin="0,1,7,0"/>
+                                    <TextBlock Text="Música" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </Button>
+                            <Button x:Name="TabMixerButton" Style="{StaticResource TabButton}" Margin="4,0,0,0" Click="TabMixer_Click">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="&#xE9E9;" FontFamily="{StaticResource Icons}" FontSize="12" VerticalAlignment="Center" Margin="0,1,7,0"/>
+                                    <TextBlock Text="Mezclador" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </Button>
+                        </StackPanel>
+                        <Button x:Name="TabSettingsButton" Style="{StaticResource TabButton}" Padding="0" Width="28"
+                                HorizontalAlignment="Right" Click="TabSettings_Click">
+                            <TextBlock Text="&#xE713;" FontFamily="{StaticResource Icons}" FontSize="14"/>
+                        </Button>
+                    </Grid>
+
+                    <Grid Grid.Row="1">
+                        <!-- ===== Página: Música ===== -->
+                        <Grid x:Name="NowPage">
+                            <Grid x:Name="MediaPanel" Margin="18,6,20,0" VerticalAlignment="Top">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                </Grid.RowDefinitions>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+
+                                <Grid Width="96" Height="96" VerticalAlignment="Top">
+                                    <Border CornerRadius="14" Background="#1E1E1E">
+                                        <TextBlock x:Name="BigGlyph" Text="&#xE8D6;" FontFamily="{StaticResource Icons}"
+                                                   FontSize="34" Foreground="#55FFFFFF" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                    </Border>
+                                    <Border x:Name="BigArt" CornerRadius="14"/>
+                                    <Border x:Name="AppBadge" Width="26" Height="26" CornerRadius="8" HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                                            Margin="0,0,-6,-6" Background="#1DB954" BorderBrush="Black" BorderThickness="2">
+                                        <TextBlock x:Name="AppBadgeGlyph" Text="&#xE8D6;" FontFamily="{StaticResource Icons}"
+                                                   FontSize="11" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                    </Border>
+                                </Grid>
+
+                                <StackPanel Grid.Column="1" Margin="18,0,0,0" VerticalAlignment="Top">
+                                    <Grid>
+                                        <TextBlock x:Name="TitleText" FontSize="17" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Margin="0,0,64,0"/>
+                                        <TextBlock x:Name="AppNameText" HorizontalAlignment="Right" VerticalAlignment="Center" FontSize="11" Foreground="#73FFFFFF"/>
+                                    </Grid>
+                                    <TextBlock x:Name="ArtistText" FontSize="14" Foreground="#B3FFFFFF" TextTrimming="CharacterEllipsis" Margin="0,1,0,0"/>
+                                    <TextBlock x:Name="AlbumText" FontSize="12" Foreground="#66FFFFFF" TextTrimming="CharacterEllipsis" Margin="0,1,0,0"/>
+                                    <Grid Margin="-9,4,0,0">
+                                        <StackPanel x:Name="ControlsPanel" Orientation="Horizontal" HorizontalAlignment="Left">
+                                            <Button x:Name="PrevButton" Style="{StaticResource CtrlButton}" Width="38" Height="38" Click="Prev_Click">
+                                                <Path Data="M18,0 L9,6 L18,12 Z M9,0 L0,6 L9,12 Z" Fill="White" Stroke="White" StrokeThickness="1.2" StrokeLineJoin="Round"/>
+                                            </Button>
+                                            <Button x:Name="PlayButton" Style="{StaticResource CtrlButton}" Width="42" Height="38" Click="Play_Click">
+                                                <Path x:Name="PlayIcon" Fill="White" Stroke="White" StrokeThickness="1.2" StrokeLineJoin="Round"/>
+                                            </Button>
+                                            <Button x:Name="NextButton" Style="{StaticResource CtrlButton}" Width="38" Height="38" Click="Next_Click">
+                                                <Path Data="M0,0 L9,6 L0,12 Z M9,0 L18,6 L9,12 Z" Fill="White" Stroke="White" StrokeThickness="1.2" StrokeLineJoin="Round"/>
+                                            </Button>
+                                        </StackPanel>
+                                        <!-- Volumen -->
+                                        <Grid x:Name="VolumePanel" HorizontalAlignment="Right" Width="150" VerticalAlignment="Center">
+                                            <Button x:Name="MuteButton" Style="{StaticResource CtrlButton}" Width="30" Height="30"
+                                                    HorizontalAlignment="Left" Click="Mute_Click">
+                                                <TextBlock x:Name="MuteGlyph" Foreground="White" Text="&#xE995;" FontFamily="{StaticResource Icons}" FontSize="14"/>
+                                            </Button>
+                                            <Slider x:Name="MediaVolume" Style="{StaticResource IslandSlider}" Margin="34,0,0,0"
+                                                    ValueChanged="MasterSlider_ValueChanged" PreviewMouseWheel="Slider_Wheel"/>
+                                        </Grid>
+                                    </Grid>
+                                </StackPanel>
+
+                                <!-- Progreso: pegado al contenido, no al borde -->
+                                <Grid x:Name="ProgressRow" Grid.Row="1" Grid.ColumnSpan="2" Margin="0,10,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="38"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="42"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock x:Name="PosText" FontSize="11" Foreground="#80FFFFFF" VerticalAlignment="Center"/>
+                                    <Grid x:Name="ProgressTrack" Grid.Column="1" Height="14" Margin="4,0" Background="Transparent"
+                                          Cursor="Hand" MouseLeftButtonDown="ProgressTrack_MouseDown">
+                                        <Border Height="5" CornerRadius="2.5" Background="#33FFFFFF"/>
+                                        <Border x:Name="ProgressFill" Height="5" CornerRadius="2.5" HorizontalAlignment="Left" Width="0"/>
+                                    </Grid>
+                                    <TextBlock x:Name="DurText" Grid.Column="2" FontSize="11" Foreground="#80FFFFFF" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                                </Grid>
+                            </Grid>
+
+                            <!-- Sin música: reloj + volumen -->
+                            <StackPanel x:Name="ClockPanel" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,0,0,0" Visibility="Collapsed">
+                                <TextBlock x:Name="ClockText" FontSize="34" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                                <TextBlock x:Name="DateText" FontSize="12" Foreground="#80FFFFFF" HorizontalAlignment="Center" Margin="0,-2,0,8"/>
+                                <Grid Width="260">
+                                    <Button x:Name="IdleMuteButton" Style="{StaticResource CtrlButton}" Width="30" Height="30"
+                                            HorizontalAlignment="Left" Click="Mute_Click">
+                                        <TextBlock x:Name="IdleMuteGlyph" Foreground="White" Text="&#xE995;" FontFamily="{StaticResource Icons}" FontSize="14"/>
+                                    </Button>
+                                    <Slider x:Name="IdleVolume" Style="{StaticResource IslandSlider}" Margin="36,0,0,0"
+                                            ValueChanged="MasterSlider_ValueChanged" PreviewMouseWheel="Slider_Wheel"/>
+                                </Grid>
+                            </StackPanel>
+                        </Grid>
+
+                        <!-- ===== Página: Mezclador ===== -->
+                        <Grid x:Name="MixerPage" Margin="12,0,12,12" Visibility="Collapsed">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <Border x:Name="MasterHost"/>
+                            <Border Grid.Column="1" Width="1" Background="#1FFFFFFF" Margin="4,10,4,10"/>
+                            <ScrollViewer x:Name="MixerScroll" Grid.Column="2" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled"
+                                          Focusable="False" PreviewMouseWheel="MixerScroll_Wheel">
+                                <StackPanel x:Name="MixerList" Orientation="Horizontal"/>
+                            </ScrollViewer>
+                        </Grid>
+
+                        <!-- ===== Página: Ajustes ===== -->
+                        <StackPanel x:Name="SettingsPage" Margin="22,2,20,12" Visibility="Collapsed">
+                            <Grid Height="38">
+                                <TextBlock Text="Estilo" FontSize="13" VerticalAlignment="Center"/>
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                    <Button x:Name="StyleAuroraButton" Style="{StaticResource TabButton}" Content="Aurora" Click="StyleAurora_Click"/>
+                                    <Button x:Name="StyleNotchButton" Style="{StaticResource TabButton}" Content="Notch" Margin="4,0,0,0" Click="StyleNotch_Click"/>
+                                </StackPanel>
+                            </Grid>
+                            <TextBlock x:Name="StyleDesc" FontSize="11" Foreground="#73FFFFFF" Margin="0,-6,0,4" TextWrapping="Wrap"/>
+                            <Grid Height="38">
+                                <TextBlock Text="Brillo de color" FontSize="13" VerticalAlignment="Center"/>
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                    <Slider x:Name="GlowSlider" Style="{StaticResource IslandSlider}" Width="150" ValueChanged="GlowSlider_ValueChanged"/>
+                                    <TextBlock x:Name="GlowText" Width="40" TextAlignment="Right" FontSize="12" Foreground="#99FFFFFF" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </Grid>
+                            <Grid Height="38">
+                                <TextBlock Text="Iniciar con Windows" FontSize="13" VerticalAlignment="Center"/>
+                                <ToggleButton x:Name="AutoStartToggle" Style="{StaticResource ToggleSwitch}" HorizontalAlignment="Right"
+                                              VerticalAlignment="Center" Click="AutoStartToggle_Click"/>
+                            </Grid>
+                            <Grid Height="38">
+                                <TextBlock Text="Dynamic Island para Windows" FontSize="11" Foreground="#59FFFFFF" VerticalAlignment="Center"/>
+                                <Button Style="{StaticResource TabButton}" Content="Salir" Background="#1AFFFFFF" HorizontalAlignment="Right"
+                                        VerticalAlignment="Center" Click="Exit_Click"/>
+                            </Grid>
+                        </StackPanel>
+                    </Grid>
+                </Grid>
+            </Canvas>
+
+            <Border x:Name="IslandStroke" BorderBrush="#16FFFFFF" BorderThickness="1" IsHitTestVisible="False"/>
+        </Grid>
+    </Canvas>
+</Window>
