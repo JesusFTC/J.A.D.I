@@ -23,6 +23,7 @@ Una isla dinámica para Windows, con animaciones suaves estilo macOS.
 - **Brillo** (portátiles): control en el Mezclador y aviso al cambiarlo con las teclas.
 - **Aviso al enchufar el cargador** con el porcentaje de batería.
 - **Aviso de actualizaciones**: punto azul en el engranaje cuando hay una versión nueva.
+- **No tapa las pestañas**: con una ventana maximizada, la isla se esconde y deja una rayita arriba; lleva el ratón al borde superior, en el centro, para abrirla. Se puede desactivar en Ajustes.
 - **Aviso de volumen** al cambiarlo con el teclado.
 - **Auriculares Bluetooth**: al conectarlos muestra su nombre y la batería (si Windows la conoce).
 - **Atajo de teclado**: Ctrl + Alt + J abre y cierra la isla.

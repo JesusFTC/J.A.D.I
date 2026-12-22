@@ -363,7 +363,7 @@ public partial class MainWindow : Window
         Tab.Timer => (ExpandedW, 240),
         Tab.Shelf => (ExpandedW, 196),
         Tab.Tools => (ExpandedW, 262),
-        Tab.Settings => (ExpandedW, 536),
+        Tab.Settings => (ExpandedW, 574),
         _ => _mode switch
         {
             Mode.Media => (ExpandedW + CalendarW, 196),
@@ -419,6 +419,7 @@ public partial class MainWindow : Window
         _n.Target = notif ? 1 : 0;
         _y.Target = notch ? 0 : 8;
         _x.Target = notch ? NotchHidden : 0;
+        ApplyTuck(expanded, notif, hud);
 
         _hudActive = hud;
         VolumeHud.Visibility = hud ? Visibility.Visible : Visibility.Collapsed;
@@ -518,7 +519,7 @@ public partial class MainWindow : Window
     void OnTrackChanged()
     {
         // "Asomarse" unos segundos al cambiar de canción
-        if ((DateTime.Now - _startedAt).TotalSeconds < 3 || _hover || _fsHidden) return;
+        if ((DateTime.Now - _startedAt).TotalSeconds < 3 || _hover || _fsHidden || _tucked) return;
         SetTab(Tab.Now, animate: false);
         _peekUntil = DateTime.Now.AddSeconds(3.2);
         UpdateTargets();
@@ -1202,6 +1203,7 @@ public partial class MainWindow : Window
             GlowText.Text = Settings.Glow == 0 ? "No" : $"{Settings.Glow}%";
             AutoStartToggle.IsChecked = AutoStart.IsEnabled;
             FullscreenToggle.IsChecked = Settings.HideFullscreen;
+            MaximizedToggle.IsChecked = Settings.HideMaximized;
             NotificationsToggle.IsChecked = Settings.Notifications;
             FocusToggle.IsChecked = Settings.FocusMode;
             ClipToggle.IsChecked = Settings.ClipHistory;
@@ -2070,7 +2072,7 @@ public partial class MainWindow : Window
 
     void Island_DragLeave(object sender, DragEventArgs e)
     {
-        if (_draggingOut) return;
+        if (_draggingOut || _edgeOpen) return;
         _hoverWanted = false;
         _hoverTimer.Interval = TimeSpan.FromMilliseconds(600);
         _hoverTimer.Stop(); _hoverTimer.Start();
@@ -2369,12 +2371,15 @@ public partial class MainWindow : Window
     void Island_MouseEnter(object sender, MouseEventArgs e)
     {
         _hoverWanted = true;
-        _hoverTimer.Interval = TimeSpan.FromMilliseconds(90);
+        if (_edgeOpen) return;
+        // Una pausa, para que no se abra solo por pasar por encima
+        _hoverTimer.Interval = TimeSpan.FromMilliseconds(300);
         _hoverTimer.Stop(); _hoverTimer.Start();
     }
 
     void Island_MouseLeave(object sender, MouseEventArgs e)
     {
+        if (_edgeOpen) return;
         _hoverWanted = false;
         _hoverTimer.Interval = TimeSpan.FromMilliseconds(420);
         _hoverTimer.Stop(); _hoverTimer.Start();
@@ -2501,6 +2506,7 @@ public partial class MainWindow : Window
             if (_peak > 0.015f) _lastLoud = now;
         }
         CheckFullscreen();
+        CheckTuck(now);
         if ((now - _batteryAt).TotalSeconds >= 15) UpdateBattery(now);
         SetMode(ComputeMode());
 
@@ -2603,7 +2609,7 @@ public partial class MainWindow : Window
         BatteryBolt.Visibility = Battery.Charging ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    bool BarsActive => _mode != Mode.Idle && (IsPlayingNow || !_barsSettled);
+    bool BarsActive => !_away && _mode != Mode.Idle && (IsPlayingNow || !_barsSettled);
     bool IsPlayingNow => _mode == Mode.Audio || (_mode == Mode.Media && _media.IsPlaying);
 
     bool ColorGlow => !IsMinimal && _mode == Mode.Media && _media.IsPlaying && _media.Art != null && Settings.Glow > 0;

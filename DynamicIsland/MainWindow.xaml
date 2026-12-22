@@ -894,6 +894,11 @@
                                               VerticalAlignment="Center" Click="FullscreenToggle_Click"/>
                             </Grid>
                             <Grid Height="38">
+                                <TextBlock Text="Esconder con ventanas maximizadas" FontSize="13" VerticalAlignment="Center"/>
+                                <ToggleButton x:Name="MaximizedToggle" Style="{StaticResource ToggleSwitch}" HorizontalAlignment="Right"
+                                              VerticalAlignment="Center" Click="MaximizedToggle_Click"/>
+                            </Grid>
+                            <Grid Height="38">
                                 <TextBlock Text="Mostrar notificaciones" FontSize="13" VerticalAlignment="Center"/>
                                 <ToggleButton x:Name="NotificationsToggle" Style="{StaticResource ToggleSwitch}" HorizontalAlignment="Right"
                                               VerticalAlignment="Center" Click="NotificationsToggle_Click"/>
@@ -948,5 +953,9 @@
 
             <Border x:Name="IslandStroke" BorderBrush="#16FFFFFF" BorderThickness="1" IsHitTestVisible="False"/>
         </Grid>
+
+        <!-- Rayita en el borde cuando la isla está escondida -->
+        <Border x:Name="TuckHandle" Canvas.Left="328" Canvas.Top="0" Width="64" Height="3" CornerRadius="0,0,2,2"
+                Background="#80FFFFFF" BorderBrush="#40000000" BorderThickness="0.5" Opacity="0" IsHitTestVisible="False"/>
     </Canvas>
 </Window>

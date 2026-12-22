@@ -20,6 +20,9 @@ static class Settings
     /// <summary>Ocultar la isla cuando hay un juego/app a pantalla completa.</summary>
     public static bool HideFullscreen { get; set; } = true;
 
+    /// <summary>Esconder la píldora con una ventana maximizada debajo (no tapa las pestañas).</summary>
+    public static bool HideMaximized { get; set; } = true;
+
     /// <summary>Mostrar en la isla las notificaciones de WhatsApp, Discord, etc.</summary>
     public static bool Notifications { get; set; } = true;
 
@@ -68,6 +71,7 @@ static class Settings
             if (style == Aurora || style == Notch || style == Minimal) Style = style;
             if (k.GetValue("Glow") is int g) Glow = Math.Clamp(g, 0, 100);
             if (k.GetValue("HideFullscreen") is int hf) HideFullscreen = hf != 0;
+            if (k.GetValue("HideMaximized") is int hm) HideMaximized = hm != 0;
             if (k.GetValue("Notifications") is int nt) Notifications = nt != 0;
             if (k.GetValue("FocusMode") is int fm) FocusMode = fm != 0;
             if (k.GetValue("ClipHistory") is int ch) ClipHistory = ch != 0;
@@ -97,6 +101,7 @@ static class Settings
             k.SetValue("Style", Style);
             k.SetValue("Glow", Glow, RegistryValueKind.DWord);
             k.SetValue("HideFullscreen", HideFullscreen ? 1 : 0, RegistryValueKind.DWord);
+            k.SetValue("HideMaximized", HideMaximized ? 1 : 0, RegistryValueKind.DWord);
             k.SetValue("Notifications", Notifications ? 1 : 0, RegistryValueKind.DWord);
             k.SetValue("FocusMode", FocusMode ? 1 : 0, RegistryValueKind.DWord);
             k.SetValue("ClipHistory", ClipHistory ? 1 : 0, RegistryValueKind.DWord);
