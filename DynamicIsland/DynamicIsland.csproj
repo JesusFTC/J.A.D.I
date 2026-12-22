@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
@@ -12,7 +12,7 @@
     <RootNamespace>DynamicIsland</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <!-- VersiÃ³n de la release: el actualizador la compara con la Ãºltima de GitHub -->
-    <Version>1.9.0</Version>
+    <Version>1.9.1</Version>
   </PropertyGroup>
 
   <ItemGroup>
